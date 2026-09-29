@@ -657,11 +657,20 @@ export function plausibleNewModel(model) {
   if (m.length > 44) return 'too_long';
   const words = m.split(/\s+/);
   if (words.length > 6) return 'too_many_words';
-  /* A trailing one-or-two-letter fragment is debris, not a name — except a real
-     single-letter suffix on a numbered model (`iPhone 17e`, `Galaxy S25 FE` are one
-     token, so they never reach this test). */
-  if (/^[A-Za-z]{1,2}$/.test(words[words.length - 1]) && words.length > 1) return 'trailing_fragment';
-  if (!/[A-Za-z]/.test(m)) return 'no_letters';
+  /* A trailing one-or-two-letter fragment is debris — but ONLY when it is not all-caps.
+     The first version refused any 1–2 letter last word and lost three real phones in one
+     run: `ZTE nubia Neo 5 GT`, `Google Pixel 11 Pro XL`, `Google Pixel 10 Pro XL`. A real
+     model suffix is upper-case (GT, XL, FE, SE, XT, TT); truncated colour debris is
+     title-case (`… - Bl`, from Shop G's own ellipsis), which is what this guard is
+     for and what it still refuses. */
+  const last = words[words.length - 1];
+  if (words.length > 1 && /^[A-Za-z]{1,2}$/.test(last) && last !== last.toUpperCase()) {
+    return 'trailing_fragment';
+  }
+  /* NO `no_letters` rule. There was one, and it refused `OnePlus 12`: the brand word is
+     split off, so a numeric-only model is the normal shape for a whole family the
+     catalogue already carries — `oneplus-oneplus-13`, `xiaomi-xiaomi-15`. `too_short`
+     below already rejects the junk that rule was aimed at. */
   return '';
 }
 

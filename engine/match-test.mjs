@@ -20,6 +20,7 @@
  */
 import {
   normaliseTitle,
+  plausibleNewModel,
   readMemory,
   cmpkey,
   catalogueSlug,
@@ -328,6 +329,29 @@ eq('d13j and it is then an EXACT match, not a rescued one',
     return [r.slug, r.how];
   },
   ['tecno-spark-go-3', 'exact']);
+
+eq('d13k a numeric-only model is a real phone, not junk (OnePlus 12)',
+  () => {
+    const n = normaliseTitle('OnePlus 12 16/512');
+    return [n.brand, n.model, plausibleNewModel(n.model), catalogueSlug(n.brand, n.model)];
+  },
+  ['OnePlus', '12', '', 'oneplus-12']);
+
+eq('d13l an ALL-CAPS two-letter suffix names a model and is never dropped',
+  () => [
+    plausibleNewModel('nubia Neo 5 GT'),
+    plausibleNewModel('Pixel 11 Pro XL'),
+    plausibleNewModel('Galaxy S25 FE'),
+  ],
+  ['', '', '']);
+
+eq('d13m title-case debris is still refused',
+  () => [plausibleNewModel('Galaxy A27 Bl'), plausibleNewModel('Oppo A6 Sa')],
+  ['trailing_fragment', 'trailing_fragment']);
+
+eq('d13n a spec-dump title is still refused',
+  () => plausibleNewModel('Cool 30i - 6.56 HD Plus Display, Helio MTK G37 Octa Core Processor, 50MP'),
+  'too_long');
 
 eq('d13h a priced tile that says Stock Out never creates a phone',
   () => {
