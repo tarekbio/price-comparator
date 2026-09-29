@@ -705,6 +705,9 @@ export function decide(listings, index, options = {}) {
        on a SECOND decide() pass, after stage 4. Never a guess: an entry exists only
        because a maker's own page said so. */
     storageFallback = {},
+    /* `{ '<brand>|<cmpkey model>': { statusText, sourceSaysRumoured, releasedAt } }` —
+       the spec stage's `specFacts`. What it is for is §rumoured below. */
+    specFacts = {},
   } = options;
 
   const actions = [];
@@ -842,6 +845,43 @@ export function decide(listings, index, options = {}) {
     const evidence = entries.map((e) => e.listing);
     if (norm.storage == null && fallback.storage != null && norm.ram == null) {
       norm.ram = fallback.ram ?? null;
+    }
+
+    /* ── RUMOURED: a phone that does not exist yet is not written, however complete
+       its spec table looks. ─────────────────────────────────────────────────────────
+       `samsung-galaxy-s27-ultra` came through this pipeline as `untracked` with 13 of 14
+       core fields — and every one of those figures is a rumour-mill "expected" value.
+       Publishing them would be inventing specs (repo rule: never invent a spec), and a
+       complete-looking table is the most convincing way to do it. The source says so in
+       as many words: its page reads `Status = Rumored` and
+       `Release date = Not announced yet`.
+
+       Two branches, either is enough:
+         1. the SPEC SOURCE says the phone is rumoured / expected / not announced;
+         2. no real release date AND no seller lists it — nobody has published a date and
+            nobody is selling it, so there is no evidence it exists.
+       A phone with a real release date (past OR future) and a seller listing keeps its
+       normal path: that is a launch, which PO rule 1 says must be published. Nothing is
+       written for a rumoured candidate; it is reported, and the next run picks it up the
+       day a date or a seller appears. */
+    const facts = specFacts[cmpkey(norm.brand, norm.model)] || {};
+    const hasSeller = priced.length + pricedButOut.length + listedNoPrice.length > 0;
+    if (facts.sourceSaysRumoured || (!facts.releasedAt && !hasSeller)) {
+      bump(facts.sourceSaysRumoured ? 'rumoured_by_source' : 'rumoured_no_date_no_seller');
+      actions.push({
+        action: 'rumoured',
+        slug,
+        brand: norm.brand,
+        model: norm.model,
+        because: facts.sourceSaysRumoured ? 'source_status' : 'no_release_date_and_no_seller',
+        statusText: facts.statusText || null,
+        releasedAt: facts.releasedAt || null,
+        specSource: facts.source || 'none',
+        coreFields: facts.coreFields ?? 0,
+        written: false,
+        evidence,
+      });
+      continue;
     }
 
     /* The gate before a permanent URL exists, checked FIRST so a spec-dump title is

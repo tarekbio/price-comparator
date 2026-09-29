@@ -330,6 +330,94 @@ eq('d13j and it is then an EXACT match, not a rescued one',
   },
   ['tecno-spark-go-3', 'exact']);
 
+eq('d13r BRANCH 1 — the spec source says the phone is rumoured: nothing is written',
+  () => {
+    const { actions, stats } = decide(
+      [L({ seller: 'specsite', title: 'Samsung Galaxy S27 Ultra 12/256',
+           href: 'https://specsite.example/mobile/samsung-galaxy-s27-ultra',
+           price: null, stock: 'unknown' })],
+      INDEX,
+      { specFacts: { 'samsung|galaxys27ultra': {
+          source: 'specsite', statusText: 'Rumored · Not announced yet',
+          sourceSaysRumoured: true, releasedAt: null, coreFields: 13 } } },
+    );
+    const r = only(actions, 'rumoured')[0];
+    return [
+      r.slug, r.because, r.written, r.coreFields,
+      only(actions, 'phone_add_untracked').length,
+      only(actions, 'phone_add').length,
+      stats.skipped.rumoured_by_source,
+    ];
+  },
+  ['samsung-galaxy-s27-ultra', 'source_status', false, 13, 0, 0, 1]);
+
+eq('d13s BRANCH 1 fires even when a seller DOES list it — the specs are still rumours',
+  () => {
+    const { actions } = decide(
+      [L({ title: 'Samsung Galaxy S27 Ultra 12/256', href: 'https://shop-a.example/s27-ultra', price: 189999 })],
+      INDEX,
+      { specFacts: { 'samsung|galaxys27ultra': {
+          source: 'specsite', statusText: 'Rumored', sourceSaysRumoured: true,
+          releasedAt: null, coreFields: 13 } } },
+    );
+    return [only(actions, 'rumoured').length, only(actions, 'phone_add').length];
+  },
+  [1, 0]);
+
+eq('d13t BRANCH 2 — no release date and no seller: nothing is written',
+  () => {
+    const { actions, stats } = decide(
+      [L({ seller: 'specsite', title: 'Apple iPhone 16 SG 256GB',
+           href: 'https://specsite.example/mobile/apple-iphone-16-sg',
+           price: null, stock: 'unknown' })],
+      INDEX,
+      { specFacts: {} },
+    );
+    const r = only(actions, 'rumoured')[0];
+    return [r.because, r.written, only(actions, 'phone_add_untracked').length,
+            stats.skipped.rumoured_no_date_no_seller];
+  },
+  ['no_release_date_and_no_seller', false, 0, 1]);
+
+eq('d13u a REAL release date with no seller is still untracked, not rumoured',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'specsite', title: 'Apple iPhone 17 Air 256GB',
+           href: 'https://specsite.example/mobile/apple-iphone-17-air',
+           price: null, stock: 'unknown' })],
+      INDEX,
+      { specFacts: { 'apple|iphone17air': {
+          source: 'specsite', statusText: 'Available · 09 September 2025',
+          sourceSaysRumoured: false, releasedAt: '2025-09-09', coreFields: 14 } } },
+    );
+    return [only(actions, 'rumoured').length, only(actions, 'phone_add_untracked')[0].slug];
+  },
+  [0, 'apple-iphone-17-air']);
+
+eq('d13v a FUTURE release date with a seller keeps its normal path (a launch)',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'shop-f', title: 'Xiaomi 18 Fold 512GB', href: 'https://shop-f.example/product/xiaomi-18-fold',
+           price: null, stock: 'coming_soon', bookingDeposit: 5000 })],
+      INDEX,
+      { specFacts: { 'xiaomi|18fold': {
+          source: 'specsite', statusText: 'Coming soon · 07 September 2026',
+          sourceSaysRumoured: false, releasedAt: '2026-09-07', coreFields: 14 } } },
+    );
+    const a = only(actions, 'phone_add_upcoming')[0];
+    return [only(actions, 'rumoured').length, a.slug, a.availability, a.offers[0].bookingDeposit];
+  },
+  [0, 'xiaomi-18-fold', 'upcoming', 5000]);
+
+eq('d13w a phone we ALREADY carry is untouched by the rule — offers still land',
+  () => {
+    const { actions } = decide([L()], INDEX, {
+      specFacts: { 'samsung|galaxya17': { sourceSaysRumoured: true, releasedAt: null } },
+    });
+    return [only(actions, 'rumoured').length, only(actions, 'offer_upsert')[0].slug];
+  },
+  [0, 'samsung-galaxy-a17']);
+
 eq('d13k a numeric-only model is a real phone, not junk (OnePlus 12)',
   () => {
     const n = normaliseTitle('OnePlus 12 16/512');
@@ -376,10 +464,28 @@ eq('d14 an upcoming add, once the storage is on the tile',
   },
   ['apple-iphone-19-pro', 'upcoming', null, 'coming_soon', 10000]);
 
-eq('d15 a model only a reference site documents is added as untracked, with no offer',
+/* d15 now has TWO halves, because the rumoured rule changed what "only a reference site
+   documents it" means: with no published release date and no seller, there is no evidence
+   the phone exists, so nothing is written. It becomes `untracked` only once the source
+   publishes a real date. */
+eq('d15 a reference-site-only model with NO date is rumoured, and nothing is written',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'specsite', title: 'Samsung Galaxy M99 8/256', href: 'https://specsite.example/mobile/samsung-galaxy-m99', price: null, stock: 'unknown' })],
+      INDEX,
+    );
+    return [only(actions, 'rumoured').length, only(actions, 'phone_add_untracked').length];
+  },
+  [1, 0]);
+
+eq('d15b the same model IS untracked once the source publishes a real release date',
   () => {
     const a = only(
-      decide([L({ seller: 'specsite', title: 'Samsung Galaxy M99 8/256', href: 'https://specsite.example/mobile/samsung-galaxy-m99', price: null, stock: 'unknown' })], INDEX).actions,
+      decide(
+        [L({ seller: 'specsite', title: 'Samsung Galaxy M99 8/256', href: 'https://specsite.example/mobile/samsung-galaxy-m99', price: null, stock: 'unknown' })],
+        INDEX,
+        { specFacts: { 'samsung|galaxym99': { source: 'specsite', statusText: 'Available · 12 March 2026', sourceSaysRumoured: false, releasedAt: '2026-03-12', coreFields: 14 } } },
+      ).actions,
       'phone_add_untracked',
     )[0];
     return [a.slug, a.availability, a.offers.length];
