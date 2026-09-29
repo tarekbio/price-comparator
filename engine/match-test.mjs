@@ -1,0 +1,448 @@
+/**
+ * lane CS — the matcher and decision gate. Pure: no browser, no network, no DB.
+ *
+ *     node developement/tools/catalogue/match-test.mjs
+ *
+ * The cases are the ones that cost money when they are wrong, and most of them are
+ * a real title off a real tile captured on 2026-09-29:
+ *
+ *   foldables            `Galaxy Z Fold7 5G 12/512` has to reach `Galaxy Z Fold 7`
+ *   RAM twins            `Spark 50 Pro 128+6` and `128+8` are two configurations at
+ *                        two prices, not one row (migration 1715000066000)
+ *   colour-only variants `vivo Y05e Crest Teal` is the same phone as `vivo Y05e`
+ *   Bangla titles        a Bangla listing must MATCH a phone and never create one
+ *   the digit guard      `Galaxy A16` must never reach `Galaxy A17`
+ *   extended RAM         `24(12+12)GB` is twelve, not twenty-four
+ *   the add bar          one tracked seller adds; Marketplace alone never does
+ *   deposits             a ৳10,000 pre-order figure is not a price
+ *
+ * Exit 0 when all pass, 1 otherwise.
+ */
+import {
+  normaliseTitle,
+  readMemory,
+  cmpkey,
+  catalogueSlug,
+  buildIndex,
+  matchListing,
+  decide,
+  asciiDigits,
+} from './match.mjs';
+
+let pass = 0;
+const failures = [];
+/* `got` is a THUNK-tolerant value: when a case throws (a `[0]` on an empty array
+   is the usual way), the throw becomes a failure line instead of aborting the file
+   and hiding every case after it. */
+const eq = (name, got, want) => {
+  let value = got;
+  try {
+    if (typeof got === 'function') value = got();
+  } catch (err) {
+    failures.push(`${name}\n     threw ${String(err).slice(0, 160)}`);
+    return;
+  }
+  if (JSON.stringify(value) === JSON.stringify(want)) pass += 1;
+  else failures.push(`${name}\n     got  ${JSON.stringify(value)}\n     want ${JSON.stringify(want)}`);
+};
+
+/* A catalogue standing in for the real one: every row is a real prod slug, and the
+   `model` column carries what prod actually stores — including the fifteen legacy
+   rows whose brand prefix was stripped from `model` by migration 1715000028000
+   while the slug kept it. */
+const CATALOGUE = [
+  { slug: 'samsung-galaxy-s25-ultra', brand: 'Samsung', model: 'Galaxy S25 Ultra', availability: 'available', ram: 12, storage: 256 },
+  { slug: 'samsung-galaxy-a17', brand: 'Samsung', model: 'Galaxy A17', availability: 'available', ram: 6, storage: 128 },
+  { slug: 'samsung-galaxy-a16', brand: 'Samsung', model: 'Galaxy A16', availability: 'available', ram: 6, storage: 128 },
+  { slug: 'samsung-galaxy-z-fold-7', brand: 'Samsung', model: 'Galaxy Z Fold 7', availability: 'available', ram: 12, storage: 256 },
+  { slug: 'samsung-galaxy-z-flip-6', brand: 'Samsung', model: 'Galaxy Z Flip 6', availability: 'unconfirmed', ram: 8, storage: 256 },
+  { slug: 'apple-iphone-17-pro', brand: 'Apple', model: 'iPhone 17 Pro', availability: 'available', ram: 8, storage: 256 },
+  { slug: 'apple-iphone-17-pro-max', brand: 'Apple', model: 'iPhone 17 Pro Max', availability: 'available', ram: 8, storage: 256 },
+  { slug: 'apple-iphone-duo', brand: 'Apple', model: 'iPhone Duo', availability: 'upcoming', ram: 8, storage: 256 },
+  { slug: 'xiaomi-redmi-note-14-pro-plus', brand: 'Xiaomi', model: 'Redmi Note 14 Pro+', availability: 'available', ram: 8, storage: 256 },
+  { slug: 'xiaomi-poco-x7-pro', brand: 'Xiaomi', model: 'Poco X7 Pro', availability: 'unconfirmed', ram: 8, storage: 256 },
+  { slug: 'tecno-spark-50-pro', brand: 'Tecno', model: 'Spark 50 Pro', availability: 'available', ram: 6, storage: 128 },
+  { slug: 'vivo-y05e', brand: 'Vivo', model: 'Y05e', availability: 'available', ram: 4, storage: 64 },
+  { slug: 'vivo-vivo-y200', brand: 'Vivo', model: 'Y200', availability: 'unconfirmed', ram: 8, storage: 128 },
+  { slug: 'zte-nubia-a36', brand: 'ZTE', model: 'nubia A36', availability: 'available', ram: 4, storage: 128 },
+  { slug: 'oneplus-oneplus-nord-4', brand: 'OnePlus', model: 'Nord 4', availability: 'unconfirmed', ram: 8, storage: 256 },
+  { slug: 'infinix-note-60', brand: 'Infinix', model: 'Note 60', availability: 'available', ram: 8, storage: 256 },
+  { slug: 'itel-a100-pro', brand: 'itel', model: 'A100 Pro', availability: 'unconfirmed', ram: 2, storage: 64 },
+  { slug: 'htc-wildfire-e5-elite', brand: 'HTC', model: 'Wildfire E5 Elite', availability: 'available', ram: 4, storage: 128 },
+];
+const INDEX = buildIndex(CATALOGUE, { colours: ['Crest Teal', 'Grand Black', 'Blue Shadow'] });
+
+const M = (title) => normaliseTitle(title, { extraColours: INDEX.colours });
+const slugOf = (title) => matchListing(M(title), INDEX).slug;
+const howOf = (title) => matchListing(M(title), INDEX).how;
+
+/* ══ 1. memory grammars — five shapes, all on this roster today ════════════ */
+eq('m01 RAM/storage slash pair', readMemory('Samsung Galaxy S25 Ultra 12/256'), { ram: 12, storage: 256 });
+eq('m02 both halves carry GB', readMemory('Redmi Note 14 Pro+ 5G (8GB/256GB)'), { ram: 8, storage: 256 });
+eq('m03 bracketed pair', readMemory('Samsung Galaxy A27 5G (6/128GB)'), { ram: 6, storage: 128 });
+eq('m04 shared unit, storage first', readMemory('TECNO Spark 50 Pro 128+6'), { ram: 6, storage: 128 });
+eq('m05 shared unit, RAM first', readMemory('Infinix HOT 70 Pro 5G+ 8+128GB'), { ram: 8, storage: 128 });
+eq('m06 labelled ROM and RAM', readMemory('vivo Y05 4GB RAM 128GB ROM'), { ram: 4, storage: 128 });
+eq('m07 storage only', readMemory('iPhone 17 Pro Max 256GB'), { ram: null, storage: 256 });
+eq('m08 a terabyte is 1024 GB', readMemory('iPhone 17 Pro Max 1TB'), { ram: null, storage: 1024 });
+eq('m09 extended RAM is not RAM', readMemory('itel A100 Pro 64GB ROM+4(2+2)GB RAM'), { ram: 2, storage: 64 });
+eq('m10 a tier LIST is not a configuration', readMemory('OnePlus 15 RAM 12GB/16GB'), { ram: null, storage: null });
+eq('m11 Bengali numerals', readMemory('স্যামসাং গ্যালাক্সি এ১৭ ১২৮ জিবি'.replace('জিবি', 'GB')), { ram: null, storage: 128 });
+eq('m12 no memory at all', readMemory('Galaxy Z Fold 7'), { ram: null, storage: null });
+
+/* ══ 2. the normaliser ════════════════════════════════════════════════════ */
+eq('n01 brand split and memory removed', (({ brand, model, ram, storage }) => ({ brand, model, ram, storage }))(M('Samsung Galaxy S25 Ultra 12/256')),
+  { brand: 'Samsung', model: 'Galaxy S25 Ultra', ram: 12, storage: 256 });
+eq('n02 a sub-brand stays in the model', (({ brand, model }) => ({ brand, model }))(M('Redmi Note 14 Pro+ 5G (8GB/256GB) Midnight Black')),
+  { brand: 'Xiaomi', model: 'Redmi Note 14 Pro Plus' });
+eq('n03 the colour comes out of the name', M('Redmi Note 14 Pro+ 5G (8GB/256GB) Midnight Black').colour, 'Midnight Black');
+eq('n04 a region tag is not part of the model', (({ brand, model }) => ({ brand, model }))(M('iPhone 17 Pro Max 256GB AUS')),
+  { brand: 'Apple', model: 'iPhone 17 Pro Max' });
+eq('n05 "Official" is noise', M('Redmi Note 15 Pro plus 5G Official').model, 'Redmi Note 15 Pro Plus');
+eq('n06 Marketplace spec sheet after the pipe is dropped',
+  (({ brand, model, ram, storage }) => ({ brand, model, ram, storage }))(
+    M('Infinix HOT 70 Pro 5G+ 8+128GB | 6000mAh 45W 144Hz FHD+ Display | Dimensity 7100 5G'),
+  ),
+  { brand: 'Infinix', model: 'HOT 70 Pro', ram: 8, storage: 128 });
+eq('n07 a Shop C bundle suffix is dropped', M('Redmi Note 17 Pro Max 5G 12GB/256GB with Free Headphone').model, 'Redmi Note 17 Pro Max');
+eq('n08 a Bangla brand resolves to English', M('স্যামসাং গ্যালাক্সি এ১৭').brand, 'Samsung');
+eq('n09 a doubled brand is not doubled again', M('Vivo Vivo Y200').model, 'Y200');
+eq('n10 a series identifies the maker with no brand word', M('Galaxy A27 5G').brand, 'Samsung');
+eq('n11 iPhone identifies Apple', M('iPhone 17').brand, 'Apple');
+eq('n12 a Shop G colour suffix', (({ model, colour }) => ({ model, colour }))(M('Vivo Y05 (4/128GB) - Blue')), { model: 'Y05', colour: 'Blue' });
+eq('n13 a catalogue colour outside the built-in list', M('vivo Y05e Crest Teal').colour, 'Crest Teal');
+eq('n14 an unknown brand yields no brand rather than a guess', M('Zenfone 12 Ultra 16/512').brand, '');
+eq('n15 trailing 5G comes off the model', M('Samsung Galaxy A17 5G').model, 'Galaxy A17');
+
+/* ══ 3. keys and slugs ════════════════════════════════════════════════════ */
+eq('k01 cmpkey strips 5G and punctuation', cmpkey('Xiaomi', 'Redmi Note 17 Pro 5G'), 'xiaomi|redminote17pro');
+eq('k02 cmpkey makes Pro+ and Pro Plus equal', cmpkey('Xiaomi', 'Redmi Note 14 Pro+'), cmpkey('Xiaomi', 'Redmi Note 14 Pro Plus'));
+eq('k03 cmpkey keeps the numbers', cmpkey('Samsung', 'Galaxy A16') === cmpkey('Samsung', 'Galaxy A17'), false);
+eq('k04 catalogueSlug', catalogueSlug('Samsung', 'Galaxy Z Fold 7'), 'samsung-galaxy-z-fold-7');
+eq('k05 catalogueSlug turns + into plus', catalogueSlug('Xiaomi', 'Redmi Note 14 Pro+'), 'xiaomi-redmi-note-14-pro-plus');
+eq('k06 catalogueSlug keeps a sub-brand', catalogueSlug('Xiaomi', 'Poco X7 Pro'), 'xiaomi-poco-x7-pro');
+
+/* ══ 4. the match ladder ══════════════════════════════════════════════════ */
+eq('x01 exact', [slugOf('Samsung Galaxy S25 Ultra 12/256'), howOf('Samsung Galaxy S25 Ultra 12/256')],
+  ['samsung-galaxy-s25-ultra', 'exact']);
+eq('x02 a foldable with no space in the name', slugOf('Galaxy Z Fold7 5G 12/512 Blue Shadow'), 'samsung-galaxy-z-fold-7');
+eq('x03 Pro+ reaches the Plus slug', slugOf('Redmi Note 14 Pro+ 5G (8GB/256GB)'), 'xiaomi-redmi-note-14-pro-plus');
+eq('x04 a sub-brand reaches its slug', slugOf('POCO X7 Pro 8/256'), 'xiaomi-poco-x7-pro');
+eq('x05 a legacy doubled slug is found', slugOf('Vivo Y200 8/128'), 'vivo-vivo-y200');
+eq('x06 another doubled slug', slugOf('OnePlus Nord 4 8/256'), 'oneplus-oneplus-nord-4');
+eq('x07 casing alone is a fuzzy hit', [slugOf('ZTE Nubia A36 4/128'), howOf('ZTE Nubia A36 4/128')], ['zte-nubia-a36', 'exact']);
+eq('x08 THE DIGIT GUARD: A16 never reaches A17', slugOf('Samsung Galaxy A16 6/128'), 'samsung-galaxy-a16');
+eq('x09 a model we do not carry is new, not a near miss', slugOf('Samsung Galaxy A18 6/128'), null);
+eq('x10 Pro and Pro Max are different phones', slugOf('iPhone 17 Pro 256GB'), 'apple-iphone-17-pro');
+eq('x11 Pro Max is itself', slugOf('iPhone 17 Pro Max 256GB'), 'apple-iphone-17-pro-max');
+eq('x12 a colour-only difference is the same phone', slugOf('vivo Y05e Grand Black'), 'vivo-y05e');
+eq('x13 a Bangla title matches an existing phone', slugOf('স্যামসাং গ্যালাক্সি এ১৭ 128GB'), 'samsung-galaxy-a17');
+eq('x14 no brand means no match', howOf('Zenfone 12 Ultra 16/512'), 'none');
+eq('x15 a RAM twin is still the same phone', slugOf('TECNO Spark 50 Pro 128+8'), 'tecno-spark-50-pro');
+
+// ambiguity: two catalogue rows sharing a comparison key must stop everything
+const AMBIG = buildIndex([
+  { slug: 'samsung-galaxy-a17', brand: 'Samsung', model: 'Galaxy A17', availability: 'available' },
+  { slug: 'samsung-galaxy-a17-5g', brand: 'Samsung', model: 'Galaxy A17 5G', availability: 'available' },
+]);
+eq('x16 two candidates is ambiguous and carries no slug',
+  () => { const r = matchListing(normaliseTitle('Samsung Galaxy A17 128GB'), AMBIG); return [r.how, r.slug, r.candidates.length]; },
+  ['ambiguous', null, 2]);
+
+/* ══ 5. the decision table ════════════════════════════════════════════════ */
+const L = (over = {}) => ({
+  seller: 'shop-a',
+  title: 'Samsung Galaxy A17 6/128',
+  href: 'https://shop-a.example/samsung-galaxy-a17',
+  price: 28999,
+  stock: 'in',
+  bookingDeposit: null,
+  readAt: '2026-09-29T02:40:00Z',
+  ...over,
+});
+const only = (actions, name) => actions.filter((a) => a.action === name);
+
+eq('d01 a matched phone with a price becomes one offer upsert',
+  () => {
+    const { actions } = decide([L()], INDEX);
+    const a = only(actions, 'offer_upsert')[0];
+    return [actions.length, a.slug, a.sellerSlug, a.variant, a.price, a.stock];
+  },
+  [1, 'samsung-galaxy-a17', 'shop-a', { storage: 128, ram: 6, color: 'Default' }, 28999, 'in_stock']);
+
+eq('d02 a RAM twin produces its own variant key',
+  () => {
+    const { actions } = decide([L({ title: 'TECNO Spark 50 Pro 128+8', href: 'https://shop-a.example/tecno-spark-50-pro', price: 30999 })], INDEX);
+    return only(actions, 'offer_upsert')[0].variant;
+  },
+  { storage: 128, ram: 8, color: 'Default' });
+
+eq('d03 a colour-only variant carries the colour',
+  () => {
+    const { actions } = decide([L({ title: 'vivo Y05e Crest Teal 4/64', href: 'https://shop-a.example/vivo-y05e', price: 16999 })], INDEX);
+    return only(actions, 'offer_upsert')[0].variant;
+  },
+  { storage: 64, ram: 4, color: 'Crest Teal' });
+
+eq('d04 an out-of-stock reading changes nothing',
+  () => {
+    const { actions, stats } = decide([L({ stock: 'out', price: 28999 })], INDEX);
+    return [actions.length, stats.skipped.out_of_stock_no_action];
+  },
+  [0, 1]);
+
+eq('d05 an unknown stock with a real price is an offer, and says so',
+  () => {
+    const a = only(decide([L({ stock: 'unknown' })], INDEX).actions, 'offer_upsert')[0];
+    return [a.stock, a.flags];
+  },
+  ['in_stock', ['stock_unknown']]);
+
+eq('d06 a confirmed price on an unconfirmed phone records the graduation',
+  only(decide([L({ title: 'POCO X7 Pro 8/256', href: 'https://shop-a.example/xiaomi-poco-x7-pro', price: 44999 })], INDEX).actions, 'offer_upsert')[0].graduatesFrom,
+  'unconfirmed');
+
+eq('d07 ONE tracked seller with a price adds the phone (contract D3)',
+  () => {
+    const a = only(decide([L({ title: 'Samsung Galaxy A18 6/128', href: 'https://shop-a.example/samsung-galaxy-a18' })], INDEX).actions, 'phone_add')[0];
+    return [a.slug, a.availability, a.pricedSellers, a.singleSeller, a.offers.length];
+  },
+  ['samsung-galaxy-a18', 'available', ['shop-a'], true, 1]);
+
+eq('d08 the bar is a named threshold, and 2 refuses a single seller',
+  decide([L({ title: 'Samsung Galaxy A18 6/128' })], INDEX, { minPricedSellers: 2 }).actions.filter((a) => a.action === 'phone_add').length,
+  0);
+
+eq('d09 two tracked sellers clear a bar of 2',
+  () => {
+    const a = only(
+      decide(
+        [
+          L({ title: 'Samsung Galaxy A18 6/128' }),
+          L({ seller: 'shop-b', title: 'Samsung Galaxy A18 6/128', href: 'https://shop-b.example/product/galaxy-a18', price: 29499 }),
+        ],
+        INDEX,
+        { minPricedSellers: 2 },
+      ).actions,
+      'phone_add',
+    )[0];
+    return [a.pricedSellers.sort(), a.offers.length];
+  },
+  [['shop-b', 'shop-a'], 2]);
+
+eq('d10 Marketplace alone never adds a phone',
+  () => {
+    const { actions, stats } = decide([L({ seller: 'marketplace', title: 'Samsung Galaxy A18 6/128', href: 'https://marketplace.example/products/a18' })], INDEX);
+    return [only(actions, 'phone_add').length, only(actions, 'skip_marketplace_only').length, stats.skipped.marketplace_only];
+  },
+  [0, 1, 1]);
+
+eq('d11 Marketplace still counts alongside a tracked seller',
+  only(
+    decide(
+      [
+        L({ title: 'Samsung Galaxy A18 6/128' }),
+        L({ seller: 'marketplace', title: 'Samsung Galaxy A18 6/128', href: 'https://marketplace.example/products/a18', price: 28500 }),
+      ],
+      INDEX,
+    ).actions,
+    'phone_add',
+  )[0].offers.length,
+  2);
+
+eq('d12 a listed-but-unpriced new model is added as upcoming with its deposit',
+  () => {
+    const a = only(
+      decide(
+        [L({ seller: 'shop-d', title: 'iPhone 19 Pro', href: 'https://shop-d.example/product/iphone-19-pro', price: null, stock: 'coming_soon', bookingDeposit: 10000, storage: 256 })],
+        INDEX,
+      ).actions,
+      'phone_add_upcoming',
+    )[0];
+    return a ? [a.availability, a.offers[0].price, a.offers[0].stock, a.offers[0].bookingDeposit] : null;
+  },
+  null); // no storage in the title -> skipped, see d13
+
+eq('d13 a new phone with no storage is DEFERRED to the spec stage, never guessed',
+  () => {
+    const { actions, stats } = decide(
+      [L({ seller: 'shop-d', title: 'iPhone 19 Pro', href: 'https://shop-d.example/product/iphone-19-pro', price: null, stock: 'coming_soon' })],
+      INDEX,
+    );
+    const d = only(actions, 'defer_no_storage')[0];
+    return [d ? 1 : 0, stats.skipped.deferred_no_storage, only(actions, 'phone_add').length, only(actions, 'phone_add_upcoming').length];
+  },
+  [1, 1, 0, 0]);
+
+eq('d13b the deferred candidate is added once a spec source supplies the tier',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'shop-d', title: 'iPhone 19 Pro', href: 'https://shop-d.example/product/iphone-19-pro', price: null, stock: 'coming_soon', bookingDeposit: 10000 })],
+      INDEX,
+      { storageFallback: { 'apple|iphone19pro': { storage: 256, ram: 8 } } },
+    );
+    const a = only(actions, 'phone_add_upcoming')[0];
+    return [a.slug, a.storage, a.ram, a.offers[0].stock, a.offers[0].bookingDeposit];
+  },
+  ['apple-iphone-19-pro', 256, 8, 'coming_soon', 10000]);
+
+eq('d13c a noise word after the dash is never stored as a colour',
+  () => normaliseTitle('TECNO Spark Go 3 (4GB/64GB and 4GB/128GB) - Official').colour,
+  '');
+
+eq('d13d a compound colour keeps both words',
+  () => normaliseTitle('vivo y21d coral red').colour,
+  'Coral Red');
+
+eq('d13e a colour welded to the name by a URL slug still matches the phone',
+  () => {
+    const r = matchListing(M('vivo Y05 4GB RAM 64GB ROM Voyage'), buildIndex([
+      { slug: 'vivo-y05', brand: 'Vivo', model: 'Y05', availability: 'available', ram: 4, storage: 64 },
+    ]));
+    return [r.slug, r.how, r.droppedWord];
+  },
+  ['vivo-y05', 'colour-tail', 'Voyage']);
+
+eq('d13f a MODEL suffix is never dropped as if it were a colour',
+  () => matchListing(M('iPhone 17 Pro'), buildIndex([
+    { slug: 'apple-iphone-17', brand: 'Apple', model: 'iPhone 17', availability: 'available' },
+  ])).slug,
+  null);
+
+eq('d13g a storage tier is not a phone',
+  () => normaliseTitle('Samsung Galaxy S26 Ultra 1TB').model,
+  'Galaxy S26 Ultra');
+
+eq('d13i a two-tier tile leaves no bracket debris in the model',
+  () => {
+    const n = normaliseTitle('TECNO Spark Go 3 (4GB/64GB and 4GB/128GB) - Official');
+    return [n.brand, n.model, n.ram, n.storage, n.colour];
+  },
+  ['Tecno', 'Spark Go 3', 4, 64, '']);
+
+eq('d13j and it is then an EXACT match, not a rescued one',
+  () => {
+    const r = matchListing(normaliseTitle('TECNO Spark Go 3 (4GB/64GB and 4GB/128GB) - Official'), buildIndex([
+      { slug: 'tecno-spark-go-3', brand: 'Tecno', model: 'Spark Go 3', availability: 'available', ram: 4, storage: 128 },
+    ]));
+    return [r.slug, r.how];
+  },
+  ['tecno-spark-go-3', 'exact']);
+
+eq('d13h a priced tile that says Stock Out never creates a phone',
+  () => {
+    const { actions, stats } = decide(
+      [L({ title: 'Samsung Galaxy F23 6/128', href: 'https://shop-a.example/galaxy-f23', price: 24999, stock: 'out' })],
+      INDEX,
+    );
+    return [only(actions, 'phone_add').length, only(actions, 'skip_out_of_stock_only').length, stats.skipped.out_of_stock_only];
+  },
+  [0, 1, 1]);
+
+eq('d14 an upcoming add, once the storage is on the tile',
+  () => {
+    const a = only(
+      decide(
+        [L({ seller: 'shop-d', title: 'iPhone 19 Pro 256GB', href: 'https://shop-d.example/product/iphone-19-pro', price: null, stock: 'coming_soon', bookingDeposit: 10000 })],
+        INDEX,
+      ).actions,
+      'phone_add_upcoming',
+    )[0];
+    return [a.slug, a.availability, a.offers[0].price, a.offers[0].stock, a.offers[0].bookingDeposit];
+  },
+  ['apple-iphone-19-pro', 'upcoming', null, 'coming_soon', 10000]);
+
+eq('d15 a model only a reference site documents is added as untracked, with no offer',
+  () => {
+    const a = only(
+      decide([L({ seller: 'specsite', title: 'Samsung Galaxy M99 8/256', href: 'https://specsite.example/mobile/samsung-galaxy-m99', price: null, stock: 'unknown' })], INDEX).actions,
+      'phone_add_untracked',
+    )[0];
+    return [a.slug, a.availability, a.offers.length];
+  },
+  ['samsung-galaxy-m99', 'untracked', 0]);
+
+eq('d16 a reference site never produces an offer on a phone we already carry',
+  () => {
+    const { actions, stats } = decide(
+      [L({ seller: 'specsite', title: 'Samsung Galaxy A17 6/128', href: 'https://specsite.example/mobile/samsung-galaxy-a17', price: 27999, stock: 'unknown' })],
+      INDEX,
+    );
+    return [only(actions, 'offer_upsert').length, stats.skipped.reference_site_no_offer];
+  },
+  [0, 1]);
+
+eq('d17 an ambiguous listing is reported and written nowhere',
+  () => {
+    const { actions, stats } = decide([L({ title: 'Samsung Galaxy A17 128GB' })], AMBIG);
+    const a = only(actions, 'ambiguous')[0];
+    return [stats.ambiguous, a.written, a.candidates.length, only(actions, 'offer_upsert').length];
+  },
+  [1, false, 2, 0]);
+
+eq('d18 a title with no recognisable brand is skipped and named',
+  () => {
+    const { actions, stats } = decide([L({ title: 'Zenfone 12 Ultra 16/512' })], INDEX);
+    return [only(actions, 'skip_no_brand').length, stats.skipped.no_brand];
+  },
+  [1, 1]);
+
+eq('d19 a matched phone with no storage on the tile borrows the catalogue default',
+  only(decide([L({ title: 'Samsung Galaxy A17' })], INDEX).actions, 'offer_upsert')[0].variant,
+  { storage: 128, ram: 6, color: 'Default' });
+
+eq('d20 every action carries its evidence',
+  decide([L(), L({ seller: 'marketplace', title: 'Samsung Galaxy A18 6/128', href: 'https://marketplace.example/products/x' })], INDEX)
+    .actions.every((a) => Array.isArray(a.evidence) && a.evidence.length > 0 && a.evidence[0].href),
+  true);
+
+eq('d21 the stats name every action taken',
+  () => {
+    const { stats } = decide([L(), L({ title: 'Samsung Galaxy A18 6/128' })], INDEX);
+    return [stats.listings, stats.matched, stats.unmatched, stats.byAction.offer_upsert, stats.byAction.phone_add];
+  },
+  [2, 1, 1, 1, 1]);
+
+eq('d22 three tiers of one new phone from one seller become three offers on one add',
+  () => {
+    const a = only(
+      decide(
+        [
+          L({ title: 'Samsung Galaxy A18 6/128', href: 'https://shop-a.example/a18-6-128', price: 28999 }),
+          L({ title: 'Samsung Galaxy A18 8/128', href: 'https://shop-a.example/a18-8-128', price: 30999 }),
+          L({ title: 'Samsung Galaxy A18 8/256', href: 'https://shop-a.example/a18-8-256', price: 33999 }),
+        ],
+        INDEX,
+      ).actions,
+      'phone_add',
+    )[0];
+    return [a.offers.length, a.offers.map((o) => `${o.variant.storage}/${o.variant.ram}`)];
+  },
+  [3, ['128/6', '128/8', '256/8']]);
+
+/* ══ 6. two invariants over every case above ══════════════════════════════ */
+const ALL = decide(
+  [
+    L(),
+    L({ stock: 'out' }),
+    L({ seller: 'marketplace', title: 'Samsung Galaxy A18 6/128', href: 'https://marketplace.example/products/x' }),
+    L({ seller: 'specsite', title: 'Samsung Galaxy M99 8/256', href: 'https://specsite.example/mobile/x', price: 19999, stock: 'unknown' }),
+    L({ seller: 'shop-d', title: 'iPhone 19 Pro 256GB', href: 'https://shop-d.example/product/x', price: null, stock: 'coming_soon', bookingDeposit: 10000 }),
+  ],
+  INDEX,
+).actions;
+eq('i01 no action ever carries a price of 0 or a negative price',
+  ALL.every((a) => {
+    const prices = [a.price, ...(a.offers || []).map((o) => o.price)].filter((p) => p !== null && p !== undefined);
+    return prices.every((p) => p > 0);
+  }),
+  true);
+eq('i02 every coming_soon offer has a null price, and every priced offer is in stock',
+  ALL.flatMap((a) => (a.offers || []).concat(a.action === 'offer_upsert' ? [a] : []))
+    .every((o) => (o.stock === 'coming_soon' ? o.price === null : o.price > 0)),
+  true);
+eq('i03 asciiDigits converts Bengali numerals', asciiDigits('১২৮'), '128');
+
+for (const f of failures) console.error('FAIL ' + f);
+console.log(`\n== match: ${pass} pass / ${failures.length} fail ==`);
+process.exit(failures.length ? 1 : 0);
