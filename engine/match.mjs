@@ -472,7 +472,62 @@ export function normaliseTitle(rawTitle, { extraColours = [] } = {}) {
     .map((w) => (/^[a-z]/.test(w) && w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w))
     .join(' ');
 
-  return { brand, model, ram: memory.ram, storage: memory.storage, colour };
+  /* Read off the RAW title, not the cleaned model: the cleaning is allowed to drop a
+     `5G+` and the marker still has to reach the matcher. */
+  return {
+    brand,
+    model,
+    ram: memory.ram,
+    storage: memory.storage,
+    colour,
+    network: networkMarker(rawTitle),
+    simRestricted: simRestricted(rawTitle),
+  };
+}
+
+/* ── network and SIM markers ────────────────────────────────────────────────── */
+
+/**
+ * `5g` / `4g`, or null when the text does not say.
+ *
+ * WHY THIS EXISTS. `cmpkey()` below deliberately throws the marker away, because the
+ * makers market "Redmi Note 17 Pro 5G" for the handset the catalogue carries as "Redmi
+ * Note 17 Pro" and two pages for one phone is the duplicate it exists to prevent. That
+ * is right for the NAME and wrong for the PRODUCT: `Galaxy A17 4G` and `Galaxy A17 5G`
+ * are two different phones at two different prices. On 2026-09-29 Shop D' 4G
+ * listing landed on `samsung-galaxy-a17` (the 5G model) at ৳26,000 and became the lowest
+ * price on a page where every other seller says ৳39,499 — a wrong product, not a deal.
+ *
+ * `lte` reads as 4g: `oppo-reno12-f-4g` and `samsung-galaxy-a23-lte-6-128` are the two
+ * rows in the catalogue that spell it either way.
+ */
+export function networkMarker(text) {
+  const t = ` ${asciiDigits(String(text || '')).toLowerCase()} `;
+  const five = /[^a-z0-9]5\s?g\b/.test(t);
+  const four = /[^a-z0-9](?:4\s?g|lte)\b/.test(t);
+  if (five && !four) return '5g';
+  if (four && !five) return '4g';
+  return null;          // both, or neither: no marker this rule may act on
+}
+
+/**
+ * True when the TITLE says the listing is a SIM-restricted import — "e-SIM only",
+ * "physical SIM only", "eSIM". Marketplace carried four iPhone 17 listings on 2026-09-29
+ * (৳178,199 official, then ৳139,999 / ৳132,990 / ৳127,999 for physical-SIM-only and
+ * e-SIM-only imports); they are not the phone the catalogue page describes, and the
+ * cheapest of them became its price.
+ */
+export function simRestricted(text) {
+  const t = ` ${String(text || '').toLowerCase().replace(/[-_]/g, ' ')} `;
+  return /\be\s?sim\b/.test(t) || /\bphysical\s+sim\b/.test(t) || /\bdual\s+esim\b/.test(t);
+}
+
+/** The marker a CATALOGUE row carries: its own `network` column first, then its name. */
+export function phoneNetwork(phone) {
+  const col = String(phone?.network || '').toLowerCase();
+  if (col === '5g' || col === '4g') return col;
+  if (/\blte\b/i.test(col)) return '4g';
+  return networkMarker(`${phone?.model || ''} ${phone?.slug || ''}`);
 }
 
 /* ── keys ──────────────────────────────────────────────────────────────────── */
@@ -555,6 +610,11 @@ function editDistance(a, b, limit = 1) {
 const MODEL_SUFFIXES = new Set([
   'pro', 'max', 'plus', 'ultra', 'lite', 'air', 'mini', 'fe', 'neo', 'prime', 'power',
   'turbo', 'speed', 'active', 'fold', 'flip', 'edge', 'note', 'elite', 'young', 'youth',
+  /* `smart` is a model word on three rosters (Honor 600 Smart, Honor X8 Smart, Infinix
+     Smart 20), and dropping it as a colour put Shop D' ৳38,499 Honor 600 Smart on
+     the ৳54,999 Honor 600's page — found on 2026-09-29 while reconciling that night's
+     writes. Same class as the network mismatch: a different product, one page. */
+  'smart',
 ]);
 
 /** The digits of a key, in order. Two phones with different numbers are different. */
@@ -581,23 +641,87 @@ function numbersOf(key) {
  *
  * Two or more survivors is `ambiguous`, and an ambiguous listing is never written.
  */
+/**
+ * The same phone name at the other network generation, when the catalogue carries both.
+ * `tecno-spark-50` (4G) and `tecno-spark-50-5g` (5G) share a `cmpkey` by construction,
+ * which is exactly why they used to come back `ambiguous`: the key that hides the marker
+ * cannot tell them apart, and the marker can.
+ */
+function sameNameOtherNetwork(index, phone, want) {
+  const siblings = index.byKey.get(cmpkey(phone.brand, phone.model)) || [];
+  const hit = siblings.filter((p) => phoneNetwork(p) === want);
+  if (hit.length === 1) return hit[0];
+  const bySlug = index.bySlug.get(`${phone.slug}-${want}`) || (want === '4g' ? index.bySlug.get(`${phone.slug}-lte`) : null);
+  return bySlug || null;
+}
+
+/**
+ * THE NETWORK GATE. A listing that names a generation may only land on a phone of that
+ * generation. Applied to every rung of the ladder below, because a rung produced one of
+ * these in production: `exact` gave Shop D' `Galaxy A17 4G` the 5G phone's page.
+ *
+ * SIM restriction is deliberately NOT refused here. "e-SIM only" is a grey import beside
+ * the official listing on Marketplace — and it is also the iPhone Air, which has no SIM tray at
+ * all anywhere in the world. A blanket refusal is right for the first and wrong for the
+ * second, so the marker is used where the two are distinguishable: inside a variant
+ * collision (below), an unrestricted listing beats a restricted one, and a lone
+ * restricted listing is simply the seller's only listing.
+ *
+ * Returns `{ ok: true }`, `{ ok: true, slug }` when the catalogue has the right sibling
+ * and the match simply moves to it, or `{ ok: false, reason }` — and a refusal is a
+ * refusal, never an `ambiguous`: nothing is written either way, but `ambiguous` says "two
+ * of ours fit" and this says "this is not our product".
+ */
+function networkGate(normalised, phone, index) {
+  const want = normalised.network;
+  const have = phoneNetwork(phone);
+  if (!want || !have || want === have) return { ok: true };
+  const sibling = sameNameOtherNetwork(index, phone, want);
+  if (sibling && sibling.slug !== phone.slug) return { ok: true, slug: sibling.slug };
+  return { ok: false, reason: `${want}_listing_on_${have}_phone`, wanted: want, found: have };
+}
+
 export function matchListing(normalised, index) {
   const { brand, model } = normalised;
   if (!brand || !model) return { slug: null, how: 'none', candidates: [] };
 
+  /* Every rung returns through here, so no rung can skip the gate. */
+  const land = (slug, how, extra = {}) => {
+    const phone = index.bySlug.get(slug) || { slug };
+    const gate = networkGate(normalised, phone, index);
+    if (gate.ok) {
+      return { slug: gate.slug || slug, how: gate.slug ? `${how}-network` : how, candidates: [gate.slug || slug], ...extra };
+    }
+    return {
+      slug: null,
+      how: 'network_mismatch',
+      reason: gate.reason,
+      wanted: gate.wanted,
+      found: gate.found,
+      candidates: [slug],
+      ...extra,
+    };
+  };
+
   const key = cmpkey(brand, model);
   const exact = index.byKey.get(key);
-  if (exact && exact.length === 1) return { slug: exact[0].slug, how: 'exact', candidates: [exact[0].slug] };
+  if (exact && exact.length === 1) return land(exact[0].slug, 'exact');
   if (exact && exact.length > 1) {
+    /* The marker settles a tie the key cannot see: `Spark 50 5G` is `tecno-spark-50-5g`,
+       not a coin toss between it and `tecno-spark-50`. */
+    if (normalised.network) {
+      const narrowed = exact.filter((p) => phoneNetwork(p) === normalised.network);
+      if (narrowed.length === 1) return land(narrowed[0].slug, 'exact');
+    }
     return { slug: null, how: 'ambiguous', candidates: exact.map((p) => p.slug) };
   }
 
   const derived = catalogueSlug(brand, model);
-  if (index.bySlug.has(derived)) return { slug: derived, how: 'slug', candidates: [derived] };
+  if (index.bySlug.has(derived)) return land(derived, 'slug');
   /* The doubled-slug shape: the catalogue kept `vivo-vivo-y200` while `model`
      became `Y200`, so the brand appears twice in the slug and once in the model. */
   const doubled = catalogueSlug(brand, `${brand} ${model}`);
-  if (index.bySlug.has(doubled)) return { slug: doubled, how: 'slug', candidates: [doubled] };
+  if (index.bySlug.has(doubled)) return land(doubled, 'slug');
 
   const wantNumbers = numbersOf(key);
   const near = [];
@@ -605,7 +729,7 @@ export function matchListing(normalised, index) {
     if (numbersOf(candidateKey) !== wantNumbers) continue;
     if (editDistance(candidateKey, key, 1) <= 1) near.push(...phones.map((p) => p.slug));
   }
-  if (near.length === 1) return { slug: near[0], how: 'fuzzy', candidates: near };
+  if (near.length === 1) return land(near[0], 'fuzzy');
   if (near.length > 1) return { slug: null, how: 'ambiguous', candidates: near };
 
   /* LAST RUNG: drop a trailing word and try once more, treating it as a colour the
@@ -625,11 +749,11 @@ export function matchListing(normalised, index) {
       const shorterKey = cmpkey(brand, shorter);
       const hit = index.byKey.get(shorterKey);
       if (hit && hit.length === 1) {
-        return { slug: hit[0].slug, how: 'colour-tail', candidates: [hit[0].slug], droppedWord: last };
+        return land(hit[0].slug, 'colour-tail', { droppedWord: last });
       }
       const derivedShort = catalogueSlug(brand, shorter);
       if (index.bySlug.has(derivedShort)) {
-        return { slug: derivedShort, how: 'colour-tail', candidates: [derivedShort], droppedWord: last };
+        return land(derivedShort, 'colour-tail', { droppedWord: last });
       }
     }
   }
@@ -748,6 +872,30 @@ export function decide(listings, index, options = {}) {
       });
       continue;
     }
+    /* NOT OURS. A 4G listing on the 5G phone's page, or an e-SIM-only import on the
+       page of the phone people actually buy here. Nothing is written — not an offer, and
+       not a new phone either: minting `samsung-galaxy-a17-4g` off one seller's tile is a
+       permanent URL bought with a single unverified reading. It is reported and the next
+       run sees it again. */
+    if (hit.how === 'network_mismatch') {
+      bump(`network_mismatch:${hit.reason}`);
+      actions.push({
+        action: 'network_mismatch',
+        title: listing.title,
+        brand: norm.brand,
+        model: norm.model,
+        wouldHaveMatched: hit.candidates[0] || null,
+        listingNetwork: norm.network,
+        phoneNetwork: hit.found ?? null,
+        reason: hit.reason,
+        sellerSlug: listing.seller,
+        price: listing.price ?? null,
+        productPageUrl: listing.href,
+        written: false,
+        evidence: [listing],
+      });
+      continue;
+    }
     if (hit.slug) {
       stats.matched += 1;
       const list = matchedGroups.get(hit.slug);
@@ -765,6 +913,9 @@ export function decide(listings, index, options = {}) {
   // ── matched phones: offers only. This routine never renames or re-specs one.
   for (const [slug, entries] of matchedGroups) {
     const phone = index.bySlug.get(slug) || {};
+    /* Collected, not pushed: one seller can put several listings on one configuration
+       (see §variant collision below the loop) and only one of them may be written. */
+    const upserts = [];
     for (const { listing, norm, hit } of entries) {
       const stock = offerStock(listing.stock);
       if (!stock) {
@@ -785,7 +936,7 @@ export function decide(listings, index, options = {}) {
         continue;
       }
       const ram = norm.ram ?? phone.ram ?? 0;
-      actions.push({
+      upserts.push({
         action: 'offer_upsert',
         slug,
         matchedBy: hit.how,
@@ -808,6 +959,73 @@ export function decide(listings, index, options = {}) {
           ? phone.availability
           : null,
         evidence: [listing],
+        /* Kept for the collision rule: whether the TITLE itself stated the tier, or the
+           row inherited it from the phone's default configuration, and whether the title
+           says the listing is a SIM-restricted import. */
+        titleStatedStorage: norm.storage != null,
+        titleStatedRam: norm.ram != null,
+        titleSimRestricted: norm.simRestricted === true,
+      });
+    }
+
+    /* ── VARIANT COLLISION ────────────────────────────────────────────────────────
+       The offer's natural key is (phone, storage, RAM, colour) — migration
+       1715000066000 — so two listings from one seller that reduce to the same key are
+       two writes to ONE row, and the LAST one used to win. On 2026-09-29 Marketplace had four
+       iPhone 17 listings, all 256GB: ৳178,199 (official), ৳139,999 and ৳132,990
+       (physical-SIM imports) and ৳127,999 (e-SIM); the page ended up showing whichever
+       the loop touched last. Arbitrary is the one thing a price may not be.
+
+       So: the listing whose own TITLE states the configuration beats one that inherited
+       it from the phone's default, and on a tie the LOWEST price wins — the number a
+       buyer can actually pay somewhere. Every candidate, its price and its URL go into a
+       `variant_collision` flag, because a collision is usually two products (a bundle, an
+       import, a different tier) and a human should see the set. */
+    const byVariant = new Map();
+    for (const u of upserts) {
+      const k = `${u.sellerSlug}|${u.variant.storage}|${u.variant.ram}|${u.variant.color}`;
+      const list = byVariant.get(k);
+      if (list) list.push(u);
+      else byVariant.set(k, [u]);
+    }
+    for (const [, group] of byVariant) {
+      if (group.length === 1) {
+        const { titleStatedStorage, titleStatedRam, titleSimRestricted, ...row } = group[0];
+        actions.push(row);
+        continue;
+      }
+      /* An unrestricted listing outranks everything: on 2026-09-29 Marketplace's official
+         iPhone 17 Pro at ৳207,899 sat beside e-SIM-only and physical-SIM-only imports at
+         ৳164,990–192,999, all on one configuration, and the row ended up holding whichever
+         the loop touched last. Then the title that STATES the configuration, then the
+         lowest price — the number a buyer can actually pay somewhere. */
+      const score = (u) =>
+        (u.titleSimRestricted ? 0 : 8) + (u.titleStatedStorage ? 2 : 0) + (u.titleStatedRam ? 1 : 0);
+      const ranked = [...group].sort(
+        (a, b) => score(b) - score(a) || (a.price ?? Infinity) - (b.price ?? Infinity),
+      );
+      const { titleStatedStorage, titleStatedRam, titleSimRestricted, ...winner } = ranked[0];
+      bump('variant_collision');
+      actions.push({
+        ...winner,
+        flags: [...(winner.flags || []), `variant_collision:${group.length}`],
+      });
+      actions.push({
+        action: 'variant_collision',
+        slug,
+        sellerSlug: winner.sellerSlug,
+        variant: winner.variant,
+        chosen: { price: winner.price, productPageUrl: winner.productPageUrl },
+        candidates: ranked.map((u) => ({
+          price: u.price,
+          productPageUrl: u.productPageUrl,
+          title: u.evidence[0]?.title ?? null,
+          titleStatedStorage: u.titleStatedStorage,
+          titleStatedRam: u.titleStatedRam,
+          simRestricted: u.titleSimRestricted,
+        })),
+        written: false,
+        evidence: group.map((u) => u.evidence[0]),
       });
     }
   }

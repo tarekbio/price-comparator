@@ -53,7 +53,7 @@ const eq = (name, got, want) => {
    while the slug kept it. */
 const CATALOGUE = [
   { slug: 'samsung-galaxy-s25-ultra', brand: 'Samsung', model: 'Galaxy S25 Ultra', availability: 'available', ram: 12, storage: 256 },
-  { slug: 'samsung-galaxy-a17', brand: 'Samsung', model: 'Galaxy A17', availability: 'available', ram: 6, storage: 128 },
+  { slug: 'samsung-galaxy-a17', brand: 'Samsung', model: 'Galaxy A17', availability: 'available', ram: 6, storage: 128, network: '5G' },
   { slug: 'samsung-galaxy-a16', brand: 'Samsung', model: 'Galaxy A16', availability: 'available', ram: 6, storage: 128 },
   { slug: 'samsung-galaxy-z-fold-7', brand: 'Samsung', model: 'Galaxy Z Fold 7', availability: 'available', ram: 12, storage: 256 },
   { slug: 'samsung-galaxy-z-flip-6', brand: 'Samsung', model: 'Galaxy Z Flip 6', availability: 'unconfirmed', ram: 8, storage: 256 },
@@ -63,6 +63,11 @@ const CATALOGUE = [
   { slug: 'xiaomi-redmi-note-14-pro-plus', brand: 'Xiaomi', model: 'Redmi Note 14 Pro+', availability: 'available', ram: 8, storage: 256 },
   { slug: 'xiaomi-poco-x7-pro', brand: 'Xiaomi', model: 'Poco X7 Pro', availability: 'unconfirmed', ram: 8, storage: 256 },
   { slug: 'tecno-spark-50-pro', brand: 'Tecno', model: 'Spark 50 Pro', availability: 'available', ram: 6, storage: 128 },
+  /* The twin pair prod really carries: one `cmpkey`, two products, two prices. */
+  { slug: 'tecno-spark-50', brand: 'Tecno', model: 'Spark 50', availability: 'available', ram: 4, storage: 128, network: '4G' },
+  { slug: 'tecno-spark-50-5g', brand: 'Tecno', model: 'Spark 50 5G', availability: 'available', ram: 8, storage: 256, network: '5G' },
+  { slug: 'samsung-galaxy-a07', brand: 'Samsung', model: 'Galaxy A07', availability: 'available', ram: 4, storage: 128, network: '4G' },
+  { slug: 'apple-iphone-17', brand: 'Apple', model: 'iPhone 17', availability: 'available', ram: 8, storage: 256, network: '5G' },
   { slug: 'vivo-y05e', brand: 'Vivo', model: 'Y05e', availability: 'available', ram: 4, storage: 64 },
   { slug: 'vivo-vivo-y200', brand: 'Vivo', model: 'Y200', availability: 'unconfirmed', ram: 8, storage: 128 },
   { slug: 'zte-nubia-a36', brand: 'ZTE', model: 'nubia A36', availability: 'available', ram: 4, storage: 128 },
@@ -572,6 +577,134 @@ eq('i02 every coming_soon offer has a null price, and every priced offer is in s
     .every((o) => (o.stock === 'coming_soon' ? o.price === null : o.price > 0)),
   true);
 eq('i03 asciiDigits converts Bengali numerals', asciiDigits('১২৮'), '128');
+
+
+/* ══ 9. the network gate — a 4G tile is not the 5G phone ═════════════════════ */
+eq('w01 a 4G listing must NOT land on the 5G phone (prod: 26,000 on a 39,499 page)',
+  () => {
+    const h = matchListing(M('Samsung Galaxy A17 4G 4GB/128GB'), INDEX);
+    return [h.slug, h.how, h.reason, h.candidates[0]];
+  },
+  [null, 'network_mismatch', '4g_listing_on_5g_phone', 'samsung-galaxy-a17']);
+
+eq('w02 the same phone at the same generation still matches',
+  () => {
+    const h = matchListing(M('Samsung Galaxy A17 5G 6/128GB'), INDEX);
+    return [h.slug, h.how];
+  },
+  ['samsung-galaxy-a17', 'exact']);
+
+eq('w03 a 4G listing on a 4G phone matches — the rule refuses mismatches, not markers',
+  () => matchListing(M('Samsung Galaxy A07 4G 4/128GB'), INDEX).slug,
+  'samsung-galaxy-a07');
+
+eq('w04 `Spark 50 5G` takes the 5G twin, not the 4G row, and is not ambiguous',
+  () => {
+    const h = matchListing(M('TECNO Spark 50 5G 8/256GB'), INDEX);
+    return [h.slug, h.how];
+  },
+  ['tecno-spark-50-5g', 'exact']);
+
+eq('w05 with only the 4G row in the catalogue, `Spark 50 5G` is refused, never written',
+  () => {
+    const idx = buildIndex(CATALOGUE.filter((p) => p.slug !== 'tecno-spark-50-5g'));
+    const h = matchListing(M('TECNO Spark 50 5G 8/256GB'), idx);
+    return [h.slug, h.how, h.reason];
+  },
+  [null, 'network_mismatch', '5g_listing_on_4g_phone']);
+
+eq('w06 a marker-less title is unaffected — cmpkey stays lossy on purpose',
+  () => matchListing(M('TECNO Spark 50 Pro 128+6'), INDEX).slug,
+  'tecno-spark-50-pro');
+
+eq('w07 the official listing beats the SIM-restricted imports on one configuration (real Marketplace titles)',
+  () => {
+    /* The marker lives AFTER the pipe that ends the name, which is why it is read off the
+       raw title: all four of these clean to `iPhone 17 Pro`, all four are 256GB, and the
+       page used to show whichever was written last — ৳164,990 for an e-SIM-only import. */
+    const { actions } = decide(
+      [L({ seller: 'marketplace', title: 'iPhone 17 Pro 256GB | 512GB | 1TB (e-Sim only)', href: 'https://d/1', price: 164990 }),
+       L({ seller: 'marketplace', title: 'iPhone 17 Pro 256GB | 512GB | 1TB (Physical Sim Only)', href: 'https://d/2', price: 192999 }),
+       L({ seller: 'marketplace', title: 'Apple iPhone 17 Pro 256GB || Official', href: 'https://d/3', price: 207899 })],
+      INDEX,
+    );
+    const o = only(actions, 'offer_upsert');
+    const c = only(actions, 'variant_collision')[0];
+    return [o.length, o[0].price, o[0].productPageUrl, c.candidates.filter((x) => x.simRestricted).length];
+  },
+  [1, 207899, 'https://d/3', 2]);
+
+eq('w07b a lone SIM-restricted listing IS the seller\'s listing — the iPhone Air has no SIM tray',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'marketplace', title: 'iPhone Air 256GB | 512GB | 1TB (e-Sim)', href: 'https://d/air', price: 132999 })],
+      buildIndex([...CATALOGUE, { slug: 'apple-iphone-air', brand: 'Apple', model: 'iPhone Air', availability: 'available', ram: 8, storage: 256, network: '5G' }]),
+    );
+    const o = only(actions, 'offer_upsert');
+    return [o.length, o[0].price, only(actions, 'network_mismatch').length];
+  },
+  [1, 132999, 0]);
+
+eq('w08 decide() writes NOTHING for a mismatch: no offer, and no new phone either',
+  () => {
+    const { actions, stats } = decide(
+      [L({ seller: 'shop-d', title: 'Samsung Galaxy A17 4G 4GB/128GB',
+           href: 'https://shop-d.example/product/galaxy-a17-4g', price: 26000 })],
+      INDEX,
+    );
+    const a = only(actions, 'network_mismatch')[0];
+    return [actions.length, a.written, a.wouldHaveMatched, a.price,
+            only(actions, 'offer_upsert').length, only(actions, 'phone_add').length,
+            stats.skipped['network_mismatch:4g_listing_on_5g_phone']];
+  },
+  [1, false, 'samsung-galaxy-a17', 26000, 0, 0, 1]);
+
+/* ══ 10. variant collision — one row, several listings, no coin toss ═════════ */
+eq('c01 the title that STATES the configuration wins, even when it costs more',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'marketplace', title: 'Apple iPhone 17 8/256GB Official', href: 'https://marketplace/a', price: 178199 }),
+       L({ seller: 'marketplace', title: 'Apple iPhone 17', href: 'https://marketplace/b', price: 149999 })],
+      INDEX,
+    );
+    const o = only(actions, 'offer_upsert');
+    const c = only(actions, 'variant_collision')[0];
+    return [o.length, o[0].price, o[0].productPageUrl, o[0].flags.includes('variant_collision:2'),
+            c.candidates.length, c.written, c.chosen.price];
+  },
+  [1, 178199, 'https://marketplace/a', true, 2, false, 178199]);
+
+eq('c02 on a tie the LOWEST price wins, and every candidate is in the flag',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'marketplace', title: 'Apple iPhone 17 8/256GB Official', href: 'https://marketplace/a', price: 178199 }),
+       L({ seller: 'marketplace', title: 'Apple iPhone 17 8/256GB', href: 'https://marketplace/b', price: 132990 })],
+      INDEX,
+    );
+    const o = only(actions, 'offer_upsert');
+    const c = only(actions, 'variant_collision')[0];
+    return [o.length, o[0].price, c.candidates.map((x) => x.price)];
+  },
+  [1, 132990, [132990, 178199]]);
+
+eq('c03 two DIFFERENT configurations from one seller are two rows, not a collision',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'shop-e', title: 'OPPO A6 8GB/256GB', href: 'https://a/1', price: 35999 }),
+       L({ seller: 'shop-e', title: 'OPPO A6 6GB/128GB', href: 'https://a/2', price: 27999 })],
+      buildIndex([...CATALOGUE, { slug: 'oppo-a6', brand: 'Oppo', model: 'A6', availability: 'available', ram: 8, storage: 128 }]),
+    );
+    return [only(actions, 'offer_upsert').length, only(actions, 'variant_collision').length];
+  },
+  [2, 0]);
+
+eq('c04 `Smart` is a model word, not a colour — the Honor 600 Smart is not the Honor 600',
+  () => {
+    const idx = buildIndex([...CATALOGUE, { slug: 'honor-600', brand: 'Honor', model: '600', availability: 'available', ram: 8, storage: 256, network: '5G' }]);
+    return [matchListing(M('Honor 600 Smart - Official'), idx).slug,
+            matchListing(M('Honor 600 - Official'), idx).slug];
+  },
+  [null, 'honor-600']);
 
 for (const f of failures) console.error('FAIL ' + f);
 console.log(`\n== match: ${pass} pass / ${failures.length} fail ==`);
