@@ -19,6 +19,7 @@
  * Exit 0 when all pass, 1 otherwise.
  */
 import {
+  differsOnModelCode,
   normaliseTitle,
   plausibleNewModel,
   readMemory,
@@ -724,6 +725,22 @@ eq('c08 a plain `- Colour` tail and a single memory segment are untouched',
   () => [normaliseTitle('Samsung Galaxy A17 4G - Black').model, normaliseTitle('Xiaomi Redmi Note 14 - 8GB/256GB - Blue').model,
          normaliseTitle('Xiaomi Redmi Note 14 - 8GB/256GB - Blue').storage],
   ['Galaxy A17', 'Redmi Note 14', 256]);
+
+/* 2026-10-03 — a one-letter difference on a model code is a different phone. */
+const CODES = buildIndex([
+  { slug: 'oneplus-oneplus-13', brand: 'OnePlus', model: 'OnePlus 13', availability: 'available' },
+  { slug: 'oneplus-oneplus-13r', brand: 'OnePlus', model: 'OnePlus 13R', availability: 'available' },
+  { slug: 'oppo-a6', brand: 'Oppo', model: 'A6', availability: 'available' },
+  { slug: 'oppo-a6c', brand: 'Oppo', model: 'A6c', availability: 'available' },
+  { slug: 'honor-x6c', brand: 'Honor', model: 'X6c', availability: 'available' },
+]);
+eq('c09 OnePlus 13s / Oppo A6t / Honor X6e are new phones, not an ambiguous pair',
+  () => ['OnePlus 13s 5G', 'Oppo A6t', 'Honor X6e'].map((t) => matchListing(normaliseTitle(t), CODES).how),
+  ['none', 'none', 'none']);
+eq('c10 differsOnModelCode: code letters yes, word typos no',
+  () => [differsOnModelCode('oneplus13', 'oneplus13s'), differsOnModelCode('honorx6c', 'honorx6e'),
+         differsOnModelCode('samsunggalaxya17', 'samsunggalaxia17')],
+  [true, true, false]);
 
 for (const f of failures) console.error('FAIL ' + f);
 console.log(`\n== match: ${pass} pass / ${failures.length} fail ==`);

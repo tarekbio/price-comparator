@@ -639,6 +639,23 @@ const MODEL_SUFFIXES = new Set([
   'smart',
 ]);
 
+/**
+ * True when the one-character difference between two keys sits on a MODEL CODE: a
+ * letter touching a digit. `13` / `13s` / `13r`, `a6` / `a6t`, `x6c` / `x6e`,
+ * `c100` / `c100x`, `note40` / `note40x` are different phones that makers sell side
+ * by side, not spellings of one. On 2026-10-03 the fuzzy rung turned every such new
+ * model into an `ambiguous` pair (OnePlus 13s/13T, Realme 15x, Oppo A6t/A6s, Honor
+ * X6e, Redmi 15a, Infinix Note 40X …) and they were neither matched nor added. A
+ * typo in a WORD (`galaxi`) still reaches the fuzzy match.
+ */
+export function differsOnModelCode(a, b) {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  const near = (str, k) => /\d/.test(str[k - 1] || '') || /\d/.test(str[k + 1] || '');
+  const at = (str, k) => /[a-z]/.test(str[k] || '') && near(str, k);
+  return at(a, i) || at(b, i);
+}
+
 /** The digits of a key, in order. Two phones with different numbers are different. */
 function numbersOf(key) {
   return (key.match(/\d+/g) || []).join('.');
@@ -749,7 +766,9 @@ export function matchListing(normalised, index) {
   const near = [];
   for (const [candidateKey, phones] of index.byKey) {
     if (numbersOf(candidateKey) !== wantNumbers) continue;
-    if (editDistance(candidateKey, key, 1) <= 1) near.push(...phones.map((p) => p.slug));
+    if (editDistance(candidateKey, key, 1) <= 1 && !differsOnModelCode(candidateKey, key)) {
+      near.push(...phones.map((p) => p.slug));
+    }
   }
   if (near.length === 1) return land(near[0], 'fuzzy');
   if (near.length > 1) return { slug: null, how: 'ambiguous', candidates: near };
