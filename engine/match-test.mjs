@@ -706,6 +706,25 @@ eq('c04 `Smart` is a model word, not a colour — the Honor 600 Smart is not the
   },
   [null, 'honor-600']);
 
+/* 2026-10-03 — a spec sheet written with dashes (Shop C's Pixel tiles) is cut to its
+   first segment; four Pixels were refused as too_long on 2026-09-29. */
+eq('c05 dash spec sheet: Pixel 9 keeps name, memory and the lone colour',
+  () => { const r = normaliseTitle('Google Pixel 9 - 12GB RAM - 128GB ROM - Obsidian - 6.3" Actua Display - 50MP Dual Camera - Google Tensor G4 Chip - Official Warranty');
+          return [r.brand, r.model, r.ram, r.storage, r.colour, plausibleNewModel(r.model)]; },
+  ['Google', 'Pixel 9', 12, 128, 'Obsidian', '']);
+eq('c06 dash spec sheet with a colour LIST names no colour',
+  () => { const r = normaliseTitle('Google Pixel 7 Pro - 12GB RAM - 128GB ROM - [Hazel/Snow/Obsidian] - 6.7" LTPO 120Hz Display - 50MP Triple AI Camera - 5x Optical Zoom - Google Tensor G2 - Official Warranty');
+          return [r.model, r.ram, r.storage, r.colour]; },
+  ['Pixel 7 Pro', 12, 128, '']);
+eq('c07 bracketed memory, then a dash spec sheet',
+  () => { const r = normaliseTitle('Google Pixel 9 Pro XL (16GB RAM, 128GB ROM) - Obsidian - 6.8" Super Actua Display - 5G Android Smartphone (Official Warranty)');
+          return [r.model, r.ram, r.storage, r.colour, r.network]; },
+  ['Pixel 9 Pro XL', 16, 128, 'Obsidian', '5g']);
+eq('c08 a plain `- Colour` tail and a single memory segment are untouched',
+  () => [normaliseTitle('Samsung Galaxy A17 4G - Black').model, normaliseTitle('Xiaomi Redmi Note 14 - 8GB/256GB - Blue').model,
+         normaliseTitle('Xiaomi Redmi Note 14 - 8GB/256GB - Blue').storage],
+  ['Galaxy A17', 'Redmi Note 14', 256]);
+
 for (const f of failures) console.error('FAIL ' + f);
 console.log(`\n== match: ${pass} pass / ${failures.length} fail ==`);
 process.exit(failures.length ? 1 : 0);

@@ -331,6 +331,27 @@ export function normaliseTitle(rawTitle, { extraColours = [] } = {}) {
      No model name on this roster contains a pipe, so the first one ends the name. */
   t = t.split('|')[0].trim();
 
+  /* A spec sheet written with DASHES, one fact per segment — Shop C's Pixel tiles:
+     `Google Pixel 9 - 12GB RAM - 128GB ROM - Obsidian - 6.3" Actua Display - 50MP
+     Dual Camera - Google Tensor G4 Chip - Official Warranty`. The colour-tail rung
+     below only cuts a tail with no digit, so the whole sheet stayed in the model and
+     `plausibleNewModel` refused it as too_long — four Pixels lost on 2026-09-29.
+     The first segment is the name when at least two of the later segments are spec
+     facts; memory is still read from the whole title (it lives in the tail), and a
+     lone plain-word segment (`Obsidian`) is kept as the colour. */
+  let specTail = '';
+  const segments = t.split(/\s+[-\u2013\u2014]\s+/);
+  if (segments.length >= 3 && segments[0].trim().length >= 3) {
+    const SPEC = /\b\d+(?:\.\d+)?\s*(?:GB|TB|MP|mAh|Hz|W)\b|\d+(?:\.\d+)?\s*(?:"|\u201d|inch)|\b(?:RAM|ROM|Display|Camera|Chip|Chipset|Processor|Battery|Warranty|Tensor|Snapdragon|Dimensity|Helio|Exynos|Smartphone|Zoom)\b/i;
+    const tail = segments.slice(1);
+    if (tail.filter((x) => SPEC.test(x)).length >= 2) {
+      specTail = tail.join(' - ');
+      t = segments[0].trim();
+      const plain = tail.filter((x) => !SPEC.test(x) && /^[A-Za-z][A-Za-z ]{2,19}$/.test(x.trim()) && !/\b(?:official|unofficial|5g|4g)\b/i.test(x));
+      if (plain.length === 1) t = `${t} - ${plain[0].trim()}`; // handed to the colour-tail rung below
+    }
+  }
+
   /* The card's own truncation. Shop G prints
      `Samsung Galaxy A27 5G (6/128GB) - Bl...` — the colour is cut off ON THE PAGE,
      and the ellipsis has to go before anything else reads that tail as a word. */
@@ -386,7 +407,8 @@ export function normaliseTitle(rawTitle, { extraColours = [] } = {}) {
      because this only fires on a plus that immediately follows 5G/4G. */
   t = t.replace(/\b([45])\s*g\s*\+/gi, ' $1G ').replace(/\s+/g, ' ').trim();
 
-  const memory = readMemory(t);
+  let memory = readMemory(t);
+  if (specTail && memory.storage == null) memory = readMemory(`${t} - ${specTail}`);
 
   // colour, longest match first so `midnight black` wins over `black`
   const vocabulary = [...extraColours.map((c) => String(c).toLowerCase()), ...COLOURS]
