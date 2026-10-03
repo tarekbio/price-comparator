@@ -983,6 +983,9 @@ export function decide(listings, index, options = {}) {
         matchedBy: hit.how,
         sellerSlug: listing.seller,
         variant: { storage, ram, color: norm.colour || 'Default' },
+        /* Only a page-reader seller states it (Shop J: "Official" in the name). Absent,
+           the API keeps whatever the row already says. lane new-sellers. */
+        ...(listing.warranty ? { warranty: listing.warranty } : {}),
         price: listing.price,
         stock,
         bookingDeposit: listing.bookingDeposit ?? null,
@@ -1024,7 +1027,9 @@ export function decide(listings, index, options = {}) {
        import, a different tier) and a human should see the set. */
     const byVariant = new Map();
     for (const u of upserts) {
-      const k = `${u.sellerSlug}|${u.variant.storage}|${u.variant.ram}|${u.variant.color}`;
+      /* Warranty is part of the key: an Official and an Unofficial listing of one
+         configuration are two offers, never a collision (lane new-sellers). */
+      const k = `${u.sellerSlug}|${u.variant.storage}|${u.variant.ram}|${u.variant.color}|${u.warranty || ''}`;
       const list = byVariant.get(k);
       if (list) list.push(u);
       else byVariant.set(k, [u]);
@@ -1200,6 +1205,7 @@ export function decide(listings, index, options = {}) {
               ram: e.norm.ram ?? norm.ram ?? 0,
               color: e.norm.colour || 'Default',
             },
+            ...(e.listing.warranty ? { warranty: e.listing.warranty } : {}),
             price: e.listing.price,
             stock: offerStock(e.listing.stock),
             productPageUrl: e.listing.href,
