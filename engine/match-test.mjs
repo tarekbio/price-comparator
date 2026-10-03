@@ -742,6 +742,10 @@ eq('c10 differsOnModelCode: code letters yes, word typos no',
          differsOnModelCode('samsunggalaxya17', 'samsunggalaxia17')],
   [true, true, false]);
 
+eq('c11 `Nothing CMF Phone 2 Pro` is the CMF brand, not a second Nothing phone',
+  () => { const r = normaliseTitle('Nothing CMF Phone 2 Pro'); return [r.brand, r.model, catalogueSlug(r.brand, r.model)]; },
+  ['CMF', 'Phone 2 Pro', 'cmf-phone-2-pro']);
+
 for (const f of failures) console.error('FAIL ' + f);
 console.log(`\n== match: ${pass} pass / ${failures.length} fail ==`);
 process.exit(failures.length ? 1 : 0);

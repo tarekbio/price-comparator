@@ -485,6 +485,13 @@ export function normaliseTitle(rawTitle, { extraColours = [] } = {}) {
   }
 
   let model = words.join(' ').replace(/\s+/g, ' ').trim();
+  /* CMF is its own brand row (`cmf-phone-2-pro`), but specsite writes `Nothing CMF
+     Phone 2 Pro`, which minted a duplicate `nothing-cmf-phone-2-pro` on 2026-10-04
+     (unpublished the same hour). The maker's sub-brand word wins. */
+  if (brand === 'Nothing' && /^cmf\b/i.test(model)) {
+    brand = 'CMF';
+    model = model.replace(/^cmf\s+/i, '');
+  }
   // trailing connectivity is marketing, and cmpkey strips it for comparison anyway
   model = model.replace(/\s*\b(5g|4g|lte)\b\s*$/i, '').trim();
   model = model.replace(/^[\s\-–,(]+|[\s\-–,()]+$/g, '').trim();
