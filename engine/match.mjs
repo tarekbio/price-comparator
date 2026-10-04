@@ -270,7 +270,10 @@ export function readMemory(title) {
   }
 
   // RAM first with both units, or a bare slash pair
-  const pair = t.match(/(?:^|[^\d])(\d{1,2})\s*(?:GB)?\s*[/\\]\s*(\d{2,4})\s*(GB|TB)?\b/i);
+  /* `\d{1,4}` on the storage side so `12GB/1TB` reads (Shop J's Fold5 on 2026-10-04 fell
+     through every rung, and the offer was written on the 256 GB row at the 1 TB price).
+     The ratio guard below still refuses a unitless `4/1`. */
+  const pair = t.match(/(?:^|[^\d])(\d{1,2})\s*(?:GB)?\s*[/\\]\s*(\d{1,4})\s*(GB|TB)?\b/i);
   if (pair) {
     const r = Number(pair[1]);
     const storage = Number(pair[2]) * ((pair[3] || '').toUpperCase() === 'TB' ? 1024 : 1);
@@ -443,7 +446,7 @@ export function normaliseTitle(rawTitle, { extraColours = [] } = {}) {
     .replace(/\(\s*\d{1,2}\s*(?:GB)?\s*[/\\+]\s*\d{2,4}\s*(?:GB|TB)?\s*\)/gi, ' ')
     .replace(/\d{1,2}\s*(?:[（(]\d+\s*\+\s*\d+[)）])?\s*GB\s*RAM/gi, ' ')
     .replace(/\d{2,4}\s*(?:GB|TB)\s*ROM/gi, ' ')
-    .replace(/\d{1,2}\s*(?:GB)?\s*[/\\]\s*\d{2,4}\s*(?:GB|TB)?/gi, ' ')
+    .replace(/\d{1,2}\s*(?:GB)?\s*[/\\]\s*\d{1,4}\s*(?:GB|TB)?/gi, ' ')
     /* With OR without a trailing unit: `8+128GB` and the unitless `128+6` that
        Shop A prints for a Tecno. Digits are required on BOTH sides of the plus,
        so a model ending in `Pro+` is untouched. */
