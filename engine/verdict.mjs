@@ -59,6 +59,9 @@ export function runVerdict({
     }
   }
 
+  /* 2026-10-04: three offer batches came back 502 during a platform restart, nothing
+     landed, and the night still said `status=ok`. A lost write is never ok. */
+  if (flags.some((f) => f.kind === 'write_request_lost')) return { status: 'partial', reason: 'writes_lost' };
   if (overCap) return { status: 'partial', reason: 'time_cap' };
   if (noSubmit) return { status: 'partial', reason: 'no_submit' };
   if (flags.some((f) => String(f.kind).startsWith('discovery_')) || priceRefresh?.status === 'partial') {

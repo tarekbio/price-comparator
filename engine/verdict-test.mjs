@@ -42,6 +42,8 @@ ck('dry run', runVerdict({ dryRun: true, discovery: { hosts: [] } }), { status: 
 ck('no-submit', runVerdict({ noSubmit: true, discovery: { hosts: [host('a', 3)] }, priceRefresh: okPrices }), { status: 'partial', reason: 'no_submit' });
 ck('small target sets are not judged by share', runVerdict({ discovery: { hosts: [host('a', 3)] }, priceRefresh: { targets: 20, totals: { read: 1 }, status: 'ok', sellers: [] } }), { status: 'ok', reason: null });
 
+ck('a lost write batch is partial, not ok', runVerdict({ discoverRan: false, pricesRan: false, flags: [{ kind: 'write_request_lost' }] }), { status: 'partial', reason: 'writes_lost' });
+
 for (const f of fail) console.log('FAIL', f);
 console.log(`\n== verdict test: ${pass} pass / ${fail.length} fail ==`);
 process.exit(fail.length ? 1 : 0);
