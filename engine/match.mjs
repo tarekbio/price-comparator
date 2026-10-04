@@ -589,7 +589,7 @@ export function catalogueSlug(brand, model) {
 /* ── the index ─────────────────────────────────────────────────────────────── */
 
 /**
- * Build the lookup from a `GET /api/phones?pageSize=1000` payload (or any array of
+ * Build the lookup from a `GET /api/phones` payload (read whole by ../catalogue-pages.mjs; or any array of
  * `{ slug, brand, model, availability, ram, storage }`).
  */
 export function buildIndex(phones, { colours = [] } = {}) {
