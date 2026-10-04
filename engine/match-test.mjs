@@ -746,6 +746,10 @@ eq('c11 `Nothing CMF Phone 2 Pro` is the CMF brand, not a second Nothing phone',
   () => { const r = normaliseTitle('Nothing CMF Phone 2 Pro'); return [r.brand, r.model, catalogueSlug(r.brand, r.model)]; },
   ['CMF', 'Phone 2 Pro', 'cmf-phone-2-pro']);
 
+eq('c12 12GB/1TB reads as 12 GB RAM, 1 TB storage (Shop J Fold5, 2026-10-04)',
+  () => { const r = normaliseTitle('Samsung Galaxy Z Fold5 12GB/1TB'); return [r.model, r.ram, r.storage]; },
+  ['Galaxy Z Fold5', 12, 1024]);
+
 for (const f of failures) console.error('FAIL ' + f);
 console.log(`\n== match: ${pass} pass / ${failures.length} fail ==`);
 process.exit(failures.length ? 1 : 0);
