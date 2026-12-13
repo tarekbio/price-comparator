@@ -1,0 +1,15 @@
+{
+  "slug": "shop-a",
+  "name": "Shop A",
+  "port": 4101,
+  "lang": "en",
+  "mode": "tiles",
+  "start": ["/phones/page-1.html"],
+  "next": { "select": "a.next", "attr": "href" },
+  "tile": ".p-item",
+  "title": { "select": ".p-item-name a" },
+  "href": { "select": ".p-item-name a", "attr": "href" },
+  "price": { "select": ".price-new" },
+  "oldPrice": { "select": ".price-old" },
+  "stock": { "select": ".stock", "out": ["out of stock"], "coming": ["coming soon", "up coming", "pre-order"] }
+}

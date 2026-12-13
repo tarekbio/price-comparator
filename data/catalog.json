@@ -1,0 +1,15 @@
+{
+  "note": "Demo catalogue. Ten real phone models with one storage tier each, so the demo has something to compare. Prices live only on the demo shops.",
+  "phones": [
+    { "slug": "samsung-galaxy-a56", "brand": "Samsung", "model": "Galaxy A56", "network": "5g", "ram": 8, "storage": 256, "availability": "available" },
+    { "slug": "samsung-galaxy-s25-ultra", "brand": "Samsung", "model": "Galaxy S25 Ultra", "network": "5g", "ram": 12, "storage": 256, "availability": "available" },
+    { "slug": "xiaomi-redmi-note-14-pro-5g", "brand": "Xiaomi", "model": "Redmi Note 14 Pro 5G", "network": "5g", "ram": 8, "storage": 256, "availability": "available" },
+    { "slug": "apple-iphone-16", "brand": "Apple", "model": "iPhone 16", "network": "5g", "ram": 8, "storage": 128, "availability": "available" },
+    { "slug": "google-pixel-9", "brand": "Google", "model": "Pixel 9", "network": "5g", "ram": 12, "storage": 128, "availability": "available" },
+    { "slug": "realme-14-pro", "brand": "Realme", "model": "14 Pro", "network": "5g", "ram": 8, "storage": 256, "availability": "available" },
+    { "slug": "vivo-y29", "brand": "Vivo", "model": "Y29", "network": "4g", "ram": 6, "storage": 128, "availability": "available" },
+    { "slug": "oneplus-13", "brand": "OnePlus", "model": "13", "network": "5g", "ram": 12, "storage": 256, "availability": "available" },
+    { "slug": "infinix-hot-50", "brand": "Infinix", "model": "Hot 50", "network": "4g", "ram": 8, "storage": 128, "availability": "available" },
+    { "slug": "tecno-spark-30", "brand": "Tecno", "model": "Spark 30", "network": "4g", "ram": 8, "storage": 128, "availability": "available" }
+  ]
+}

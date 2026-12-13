@@ -1,0 +1,35 @@
+{
+  "name": "price-comparator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Phone price comparison: shop adapters, a title matcher that reads English and Bangla, a crawler with robots.txt and captcha handling, evals on saved pages, and a React front-end. Runs fully offline against demo shops.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "setup": "npm install && npm run build",
+    "test": "node engine/match-test.mjs && node engine/verdict-test.mjs && node --test test/*.test.mjs",
+    "eval": "node evals/run.mjs",
+    "build": "tsc -p . && vite build",
+    "shops": "node demo-shops/server.mjs",
+    "crawl": "node engine/crawl.mjs",
+    "serve": "node server/index.mjs",
+    "demo": "node scripts/demo.mjs",
+    "smoke": "node scripts/demo.mjs --smoke",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "node-html-parser": "^7.0.1"
+  },
+  "devDependencies": {
+    "@fontsource/hind-siliguri": "^5.2.5",
+    "@fontsource/inter": "^5.2.6",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.6.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^7.0.0"
+  }
+}

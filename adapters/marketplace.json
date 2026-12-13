@@ -1,0 +1,15 @@
+{
+  "slug": "marketplace",
+  "name": "Marketplace",
+  "port": 4104,
+  "lang": "en",
+  "mode": "tiles",
+  "start": ["/c/phones/page-1.html", "/deals/flash.html"],
+  "next": { "select": "a.next", "attr": "href" },
+  "tile": ".sr-item",
+  "title": { "select": "a.sr-title" },
+  "href": { "select": "a.sr-title", "attr": "href" },
+  "price": { "select": ".sr-price" },
+  "blockedMarkers": ["verify you are human", "captcha"],
+  "notes": "A marketplace never adds a phone on its own (NEVER_ALONE in engine/match.mjs). /deals/ is disallowed by robots.txt and is listed here on purpose, to show the crawler skipping it."
+}

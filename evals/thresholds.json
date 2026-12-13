@@ -1,0 +1,10 @@
+{
+  "listings_found": { "min": 1.0, "why": "every labelled listing is read" },
+  "price_accuracy": { "min": 0.97 },
+  "stock_accuracy": { "min": 0.98 },
+  "match_accuracy": { "min": 0.95 },
+  "false_write_rate": { "max": 0.005, "why": "a wrong price on a phone page is the worst outcome" },
+  "missed_write_rate": { "max": 0.05 },
+  "correct_abstain_rate": { "min": 0.95 },
+  "blocked_pages_detected": { "min": 1.0 }
+}

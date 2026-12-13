@@ -1,0 +1,14 @@
+{
+  "slug": "shop-b",
+  "name": "Shop B",
+  "port": 4102,
+  "lang": "bn",
+  "mode": "tiles",
+  "start": ["/mobile/"],
+  "tile": "li.product",
+  "title": { "select": ".name a" },
+  "href": { "select": ".name a", "attr": "href" },
+  "price": { "select": ".price" },
+  "stock": { "select": ".badge", "out": ["স্টক আউট", "stock out"], "coming": ["শীঘ্রই আসছে"] },
+  "notes": "The .emi line is a monthly instalment, never the price. Bangla digits are read by engine/match.mjs asciiDigits()."
+}

@@ -1,0 +1,12 @@
+{
+  "slug": "shop-c",
+  "name": "Shop C",
+  "port": 4103,
+  "lang": "en",
+  "mode": "product-jsonld",
+  "start": ["/catalog/"],
+  "tile": "article.card",
+  "title": { "select": "a.card-link" },
+  "href": { "select": "a.card-link", "attr": "href" },
+  "notes": "Each product page lists its memory variants as schema.org Offers. One listing per Offer: '<product name> <offer name>'."
+}

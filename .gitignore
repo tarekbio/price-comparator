@@ -1,0 +1,7 @@
+node_modules/
+web/dist/
+data/*.db
+data/*.db-*
+evals/results/
+.env
+.DS_Store

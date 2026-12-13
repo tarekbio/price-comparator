@@ -57,7 +57,7 @@ function robotsMatch(pattern, urlPath) {
  * `Allow` wins a tie, which is the standard and also the charitable reading.
  *
  * `namedAgentBlock` is reported SEPARATELY rather than folded into `allowed`. Shop E
- * Mart blocks `ClaudeBot`, `GPTBot`, `CCBot`, `Bytespider` and `Google-Extended`
+ * blocks `ClaudeBot`, `GPTBot`, `CCBot`, `Bytespider` and `Google-Extended`
  * with `Disallow: /` while allowing `*`. We are none of those agents and we fetch
  * as a browser, as every existing tool in this repository does — and the seller is
  * one we send outbound clicks to. But that is the owner's call and not a script's,
