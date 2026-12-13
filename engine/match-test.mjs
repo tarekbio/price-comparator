@@ -235,7 +235,7 @@ eq('d09 two tracked sellers clear a bar of 2',
     )[0];
     return [a.pricedSellers.sort(), a.offers.length];
   },
-  [['shop-b', 'shop-a'], 2]);
+  [['shop-a', 'shop-b'], 2]);
 
 eq('d10 Marketplace alone never adds a phone',
   () => {
