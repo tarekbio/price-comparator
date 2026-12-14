@@ -4,14 +4,14 @@ Compare phone prices across shops: read each shop's pages, tie every listing to 
 
 This is the matching and crawling engine behind [mobile.bd](https://mobile.bd), a phone price comparison site for Bangladesh, taken out of the private codebase so it can run on its own. Real shops are replaced by four small local **demo shops**, so everything here runs offline, with no accounts and no keys.
 
-The model-assisted side (an LLM agent that reads a product page when the rules cannot, scored by the same kind of evals) lives in the companion repo [agent-harness](https://github.com/tarekgreens/agent-harness).
+The model-assisted side (an LLM agent that reads a product page when the rules cannot, scored by the same kind of evals) lives in the companion repo [agent-harness](https://github.com/tarekbio/agent-harness).
 
 ## Quickstart
 
 You need **Node.js 22.13 or newer** (`node --version`) and git. Nothing else: the database is Node's built-in SQLite.
 
 ```bash
-git clone https://github.com/tarekgreens/price-comparator.git
+git clone https://github.com/tarekbio/price-comparator.git
 cd price-comparator
 npm run setup        # installs dependencies and builds the front-end
 npm run demo         # starts the demo shops, crawls them, serves the app
@@ -127,7 +127,7 @@ Real shop pages and the real shop list, product photos, the live catalogue and i
 
 - Port the live site's front-end performance work (fast first paint on slow mobile networks).
 - Use this repo as a dependency inside mobile.bd, so the live site and this demo run the same engine.
-- Hand pages the rules cannot read to the LLM agent in [agent-harness](https://github.com/tarekgreens/agent-harness), behind the same evals.
+- Hand pages the rules cannot read to the LLM agent in [agent-harness](https://github.com/tarekbio/agent-harness), behind the same evals.
 
 ## License
 

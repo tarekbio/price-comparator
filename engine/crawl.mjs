@@ -9,7 +9,7 @@ import { loadAdapters, loadCatalog, shopBase } from './adapters.mjs';
 import { extractJsonLd, extractTiles, isBlocked } from './extract.mjs';
 import { robotsVerdict } from './robots.mjs';
 
-const UA = 'price-comparator-demo/0.1 (+https://github.com/tarekgreens/price-comparator)';
+const UA = 'price-comparator-demo/0.1 (+https://github.com/tarekbio/price-comparator)';
 const MAX_PAGES = 10;
 
 async function get(url, { timeoutMs = 8000 } = {}) {
