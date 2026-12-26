@@ -19,13 +19,24 @@ function pick(root, rule) {
   return rule.attr ? node.getAttribute(rule.attr) || '' : text(node);
 }
 
-/** "47,999৳" · "৳ ৪৬,৫০০" · "From ৳122,000" -> 47999 / 46500 / 122000. Anything else -> null. */
-export function parsePrice(raw) {
+const NUM = String.raw`(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)`;
+const TAKA = String.raw`(?:৳|\b(?:tk|bdt|taka)\b\.?|টাকা)`;
+const TAKA_PRICE = new RegExp(`${TAKA}\\s*${NUM}|${NUM}\\s*(?:৳|(?:tk|bdt|taka)\\b|টাকা)`, 'i');
+const OTHER_CURRENCY = /[$€£₹¥]|\b(?:usd|eur|gbp|inr|aed|sar|cny|rs)(?![a-z])/i;
+
+/**
+ * "47,999৳" · "৳ ৪৬,৫০০" · "From ৳122,000" -> 47999 / 46500 / 122000. Anything else -> null.
+ * The figure beside a taka sign wins. A figure with no currency counts only when the shop's adapter
+ * says its prices are in taka (`"currency": "BDT"`), and a price in another currency never does.
+ */
+export function parsePrice(raw, currency = null) {
   if (raw == null) return null;
   const s = asciiDigits(String(raw));
-  const m = s.match(/\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?/);
-  if (!m) return null;
-  const n = Math.round(Number(m[0].replace(/,/g, '')));
+  const taka = s.match(TAKA_PRICE);
+  const bare = !taka && currency === 'BDT' && !OTHER_CURRENCY.test(s) ? s.match(new RegExp(NUM)) : null;
+  const figure = taka ? taka[1] ?? taka[2] : bare?.[1];
+  if (!figure) return null;
+  const n = Math.round(Number(figure.replace(/,/g, '')));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
@@ -44,25 +55,36 @@ export function isBlocked(html, adapter) {
   return (adapter.blockedMarkers || []).some((m) => lower.includes(m.toLowerCase()));
 }
 
-/** Tiles on a listing page. Returns `{ listings, next }`. */
+/** Tiles on a listing page. Returns `{ listings, next, unread }`, where unread counts
+ * tiles without a title and tiles on sale without a price element. "Call for price" is a text, so it is read. */
 export function extractTiles(html, adapter) {
   const root = parse(html);
   const listings = [];
+  let unread = 0;
   for (const tile of root.querySelectorAll(adapter.tile)) {
     const title = pick(tile, adapter.title);
-    if (!title) continue;
+    if (!title) {
+      unread += 1;
+      continue;
+    }
     const stockRule = adapter.stock || {};
+    const stock = parseStock(pick(tile, stockRule), stockRule);
+    const price = adapter.price ? pick(tile, adapter.price) : '';
+    if (adapter.price && !price && (stock === 'in' || stock === 'unknown')) {
+      unread += 1;
+      continue;
+    }
     listings.push({
       seller: adapter.slug,
       title,
       href: pick(tile, adapter.href) || null,
-      price: adapter.price ? parsePrice(pick(tile, adapter.price)) : null,
-      oldPrice: adapter.oldPrice ? parsePrice(pick(tile, adapter.oldPrice)) : null,
-      stock: parseStock(pick(tile, stockRule), stockRule),
+      price: parsePrice(price, adapter.currency),
+      oldPrice: adapter.oldPrice ? parsePrice(pick(tile, adapter.oldPrice), adapter.currency) : null,
+      stock,
     });
   }
   const next = adapter.next ? pick(root, adapter.next) || null : null;
-  return { listings, next };
+  return { listings, next, unread };
 }
 
 const AVAILABILITY = {
@@ -87,15 +109,17 @@ export function extractJsonLd(html, adapter, href = null) {
     } catch {
       continue;
     }
-    for (const item of [].concat(data['@graph'] || data)) {
+    for (const item of [].concat(data?.['@graph'] || data)) {
       if (!item || item['@type'] !== 'Product') continue;
       for (const offer of [].concat(item.offers || [])) {
+        if (!offer || typeof offer !== 'object') continue;
+        const currency = offer.priceCurrency || adapter.currency;
         const av = String(offer.availability || '').split('/').pop().toLowerCase();
         out.push({
           seller: adapter.slug,
           title: `${item.name} ${offer.name || ''}`.trim(),
           href,
-          price: parsePrice(offer.price),
+          price: String(currency).toUpperCase() === 'BDT' ? parsePrice(offer.price, 'BDT') : null,
           oldPrice: null,
           stock: AVAILABILITY[av] || 'unknown',
         });

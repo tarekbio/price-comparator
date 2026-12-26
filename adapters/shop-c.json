@@ -3,6 +3,7 @@
   "name": "Shop C",
   "port": 4103,
   "lang": "en",
+  "currency": "BDT",
   "mode": "product-jsonld",
   "start": ["/catalog/"],
   "tile": "article.card",

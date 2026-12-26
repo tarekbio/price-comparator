@@ -3,6 +3,7 @@
   "name": "Shop A",
   "port": 4101,
   "lang": "en",
+  "currency": "BDT",
   "mode": "tiles",
   "start": ["/phones/page-1.html"],
   "next": { "select": "a.next", "attr": "href" },

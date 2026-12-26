@@ -3,6 +3,7 @@
   "name": "Shop B",
   "port": 4102,
   "lang": "bn",
+  "currency": "BDT",
   "mode": "tiles",
   "start": ["/mobile/"],
   "tile": "li.product",

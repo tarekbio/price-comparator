@@ -1246,7 +1246,12 @@ export function decide(listings, index, options = {}) {
       continue;
     }
 
-    if (listedNoPrice.length) {
+    /* Released more than 30 days ago: a shop's "Upcoming" label on such a phone is old and
+       would list a phone from last year as upcoming. */
+    const longReleased = Boolean(facts.releasedAt)
+      && facts.releasedAt < new Date(Date.parse(today) - 30 * 86_400_000).toISOString().slice(0, 10);
+
+    if (listedNoPrice.length && !longReleased) {
       /* A tracked seller lists it and nobody prices it: published as `upcoming`
          with `coming_soon` rows and a booking deposit where one is published.
          Hiding a launched phone is the worst outcome (mobile.bd product rule 1). */
@@ -1277,8 +1282,8 @@ export function decide(listings, index, options = {}) {
       continue;
     }
 
-    if (onlyReference) {
-      /* Nobody we track sells it, but the maker documents it: published as
+    if (onlyReference || listedNoPrice.length) {
+      /* Nobody we track prices it, but the maker documents it: published as
          `untracked` — specs only, zero offer rows, no price anywhere. */
       actions.push({
         action: 'phone_add_untracked',

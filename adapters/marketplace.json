@@ -3,6 +3,7 @@
   "name": "Marketplace",
   "port": 4104,
   "lang": "en",
+  "currency": "BDT",
   "mode": "tiles",
   "start": ["/c/phones/page-1.html", "/deals/flash.html"],
   "next": { "select": "a.next", "attr": "href" },
