@@ -5,6 +5,9 @@
  * a marketplace never adds a phone alone; a 4G tile never lands on the 5G phone;
  * an out-of-stock reading changes nothing. Everything that was NOT written is kept
  * as a sighting with its reason, so the run report can show why.
+ *
+ * What a run may remove: every old offer of a shop that was read completely, and otherwise only the
+ * offers whose own page or tile was read again. The rest stays with the date it was last seen.
  */
 import { loadAdapters, shopBase } from './adapters.mjs';
 import { crawlAll } from './crawl.mjs';
@@ -47,6 +50,15 @@ export async function runPipeline({ catalog, adapters = loadAdapters(), db = ope
   seedCatalog(db, catalog, adapters.map((a) => ({ ...a, baseUrl: shopBase(a) })));
   const runId = Number(db.prepare('INSERT INTO runs (started_at) VALUES (?)').run(startedAt).lastInsertRowid);
 
+  try {
+    return await crawlAndWrite({ db, catalog, adapters, log, today, runId });
+  } catch (err) {
+    db.prepare("UPDATE runs SET finished_at = ?, status = 'error', reason = 'run_crashed' WHERE id = ?").run(new Date().toISOString(), runId);
+    throw err;
+  }
+}
+
+async function crawlAndWrite({ db, catalog, adapters, log, today, runId }) {
   log('Crawling the shops:');
   const hosts = await crawlAll({ adapters, log });
   const listings = hosts.flatMap((h) => h.listings);
@@ -62,17 +74,23 @@ export async function runPipeline({ catalog, adapters = loadAdapters(), db = ope
     ON CONFLICT(phone_slug, shop, storage, ram, colour) DO UPDATE SET
       title=excluded.title, price=excluded.price, old_price=excluded.old_price, stock=excluded.stock,
       url=excluded.url, matched_by=excluded.matched_by, run_id=excluded.run_id, fetched_at=excluded.fetched_at`);
+  /* ram is never NULL here (0 means unknown, as in decide()): SQLite takes every NULL for a different value,
+     so the upsert above would add such an offer again on each run. */
   const sight = db.prepare('INSERT INTO sightings (run_id, shop, title, url, price, stock, outcome, slug, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
 
   db.exec('BEGIN');
   try {
-    db.prepare('DELETE FROM offers WHERE shop IN (' + hosts.filter((h) => h.listings.length).map(() => '?').join(',') + ')')
-      .run(...hosts.filter((h) => h.listings.length).map((h) => h.slug));
+    const forgetShop = db.prepare('DELETE FROM offers WHERE shop = ?');
+    const forgetPage = db.prepare('DELETE FROM offers WHERE shop = ? AND url = ?');
+    for (const h of hosts) {
+      if (h.complete) forgetShop.run(h.slug);
+      else for (const url of new Set(h.listings.map((l) => l.href).filter(Boolean))) forgetPage.run(h.slug, url);
+    }
     let written = 0;
     for (const a of actions) {
       if (a.action !== 'offer_upsert') continue;
       const l = a.evidence?.[0] || {};
-      upsert.run(a.slug, a.sellerSlug, a.variant.ram ?? null, a.variant.storage, a.variant.color || 'Default', l.title || '', a.price ?? null, l.oldPrice ?? null, a.stock, a.productPageUrl || l.href || null, a.matchedBy || null, runId, fetchedAt);
+      upsert.run(a.slug, a.sellerSlug, a.variant.ram ?? 0, a.variant.storage, a.variant.color || 'Default', l.title || '', a.price ?? null, l.oldPrice ?? null, a.stock, a.productPageUrl || l.href || null, a.matchedBy || null, runId, fetchedAt);
       written += 1;
     }
     const outs = outcomes(listings, actions, index);
@@ -82,7 +100,7 @@ export async function runPipeline({ catalog, adapters = loadAdapters(), db = ope
     const summary = {
       runId,
       verdict,
-      shops: hosts.map((h) => ({ slug: h.slug, pages: h.pages, listings: h.listings.length, flags: h.flags })),
+      shops: hosts.map((h) => ({ slug: h.slug, complete: h.complete, pages: h.pages, listings: h.listings.length, flags: h.flags })),
       listings: listings.length,
       offersWritten: written,
       stats,

@@ -3,7 +3,7 @@
  * Reads the demo-shop HTML from demo-shops/sites, runs the same extractor and the same
  * decide() as a live crawl, and scores the result against hand-written labels in
  * evals/golden/listings.json. Fails (exit 1) when a metric misses its threshold in
- * evals/thresholds.json, so CI blocks a change that makes the matcher worse.
+ * evals/thresholds.json or has no value, so CI blocks a change that makes the matcher worse.
  *
  *   node evals/run.mjs           print the scoreboard, write evals/report.md and evals/results/latest.json
  */
@@ -13,6 +13,7 @@ import { loadAdapters, loadCatalog, ROOT } from '../engine/adapters.mjs';
 import { extractJsonLd, extractTiles, isBlocked } from '../engine/extract.mjs';
 import { buildIndex, decide } from '../engine/match.mjs';
 import { MIN_PRICED_SELLERS, outcomes } from '../engine/pipeline.mjs';
+import { COUNTS, gate, labelProblems, share } from './gate.mjs';
 
 const SITES = join(ROOT, 'demo-shops', 'sites');
 const golden = JSON.parse(readFileSync(join(ROOT, 'evals', 'golden', 'listings.json'), 'utf8'));
@@ -59,7 +60,6 @@ for (const page of golden.pages) {
   }
 }
 const found = rows.filter((r) => r.found);
-const share = (n, d) => (d === 0 ? 1 : n / d);
 const wrongWrite = (r) => r.got.write && (!r.want.write || r.got.slug !== r.want.slug || r.got.writtenPrice !== r.want.price);
 const blockedOk = (golden.blocked || []).filter((b) => isBlocked(readFileSync(join(SITES, b.file), 'utf8'), adapters[b.shop])).length;
 
@@ -68,22 +68,21 @@ const metrics = {
   price_accuracy: share(found.filter((r) => r.got.price === r.want.price).length, found.length),
   stock_accuracy: share(found.filter((r) => r.got.stock === r.want.stock).length, found.length),
   match_accuracy: share(found.filter((r) => r.got.slug === r.want.slug).length, found.length),
-  false_write_rate: share(found.filter(wrongWrite).length, found.filter((r) => r.got.write).length) * (found.some((r) => r.got.write) ? 1 : 0),
-  missed_write_rate: share(found.filter((r) => r.want.write && !r.got.write).length, found.filter((r) => r.want.write).length) * (found.some((r) => r.want.write) ? 1 : 0),
+  false_writes: found.filter(wrongWrite).length,
+  unlabelled_listings: extracted.length - found.length,
+  missed_write_rate: share(rows.filter((r) => r.want.write && !r.got?.write).length, rows.filter((r) => r.want.write).length),
   correct_abstain_rate: share(found.filter((r) => !r.want.write && !r.got.write).length, found.filter((r) => !r.want.write).length),
   blocked_pages_detected: share(blockedOk, (golden.blocked || []).length),
 };
 
-const failures = [];
-for (const [k, v] of Object.entries(metrics)) {
-  const t = thresholds[k] || {};
-  if (t.min != null && v < t.min) failures.push(`${k} ${v.toFixed(3)} < ${t.min}`);
-  if (t.max != null && v > t.max) failures.push(`${k} ${v.toFixed(3)} > ${t.max}`);
-}
+const writeCount = found.filter((r) => r.got.write).length;
+
+const failures = [...labelProblems(golden), ...gate(metrics, thresholds)];
 const misses = rows.filter((r) => !r.found || r.got.price !== r.want.price || r.got.stock !== r.want.stock || r.got.slug !== r.want.slug || r.got.write !== r.want.write);
 
 // 4. report
-const pct = (v) => `${(v * 100).toFixed(1)}%`;
+const pct = (v) => (v == null ? 'n/a' : `${(v * 100).toFixed(1)}%`);
+const show = (k, v) => (k === 'false_writes' ? `${v} of ${writeCount} writes` : COUNTS.includes(k) ? String(v) : pct(v));
 const lines = [
   '# Eval report',
   '',
@@ -93,9 +92,10 @@ const lines = [
   '|---|---|---|---|',
   ...Object.entries(metrics).map(([k, v]) => {
     const t = thresholds[k] || {};
-    const bound = t.min != null ? `≥ ${pct(t.min)}` : t.max != null ? `≤ ${pct(t.max)}` : '';
-    const ok = (t.min == null || v >= t.min) && (t.max == null || v <= t.max);
-    return `| ${k} | ${pct(v)} | ${bound} | ${ok ? 'pass' : '**FAIL**'} |`;
+    const limit = (x) => (COUNTS.includes(k) ? String(x) : pct(x));
+    const bound = t.min != null ? `≥ ${limit(t.min)}` : t.max != null ? `≤ ${limit(t.max)}` : '';
+    const ok = !thresholds[k] || !gate(metrics, { [k]: t }).length;
+    return `| ${k} | ${show(k, v)} | ${bound} | ${ok ? 'pass' : '**FAIL**'} |`;
   }),
   '',
   misses.length ? '## Misses' : '## Misses\n\nNone.',

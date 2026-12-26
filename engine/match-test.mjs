@@ -406,7 +406,7 @@ eq('d13v a FUTURE release date with a seller keeps its normal path (a launch)',
       [L({ seller: 'shop-f', title: 'Xiaomi 18 Fold 512GB', href: 'https://shop-f.example/product/xiaomi-18-fold',
            price: null, stock: 'coming_soon', bookingDeposit: 5000 })],
       INDEX,
-      { specFacts: { 'xiaomi|18fold': {
+      { today: '2026-08-20', specFacts: { 'xiaomi|18fold': {
           source: 'specsite', statusText: 'Coming soon · 07 September 2026',
           sourceSaysRumoured: false, releasedAt: '2026-09-07', coreFields: 14 } } },
     );
@@ -414,6 +414,20 @@ eq('d13v a FUTURE release date with a seller keeps its normal path (a launch)',
     return [only(actions, 'rumoured').length, a.slug, a.availability, a.offers[0].bookingDeposit];
   },
   [0, 'xiaomi-18-fold', 'upcoming', 5000]);
+
+eq('d13v2 a phone released long ago is not upcoming, whatever the shop label says',
+  () => {
+    const { actions } = decide(
+      [L({ seller: 'shop-a', title: 'Symphony Helio 15 128GB', href: 'https://shop-a.example/symphony-helio-15',
+           price: null, stock: 'coming_soon' })],
+      INDEX,
+      { today: '2026-12-25', specFacts: { 'symphony|helio15': {
+          source: 'specsite', sourceSaysRumoured: false, releasedAt: '2025-12-04', coreFields: 14 } } },
+    );
+    const a = only(actions, 'phone_add_untracked')[0];
+    return [only(actions, 'phone_add_upcoming').length, a?.slug, a?.availability, a?.offers.length];
+  },
+  [0, 'symphony-helio-15', 'untracked', 0]);
 
 eq('d13w a phone we ALREADY carry is untouched by the rule — offers still land',
   () => {
